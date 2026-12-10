@@ -375,6 +375,25 @@ enum Test {
                     c.web.evaluateJavaScript("document.querySelector('[aria-label=\"User Settings\"]')?.click()"); next(3)
                 case "closeLayer":
                     c.web.evaluateJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}))"); next(2)
+                case "hoverLast":
+                    NSApp.activate(ignoringOtherApps: true)
+                    c.window.acceptsMouseMovedEvents = true
+                    c.window.makeKeyAndOrderFront(nil)
+                    c.web.evaluateJavaScript("(() => { const li = [...document.querySelectorAll('li[id^=\"chat-messages-\"]')].pop(); const r = li.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()") { r, _ in
+                        let v = (r as? [NSNumber]) ?? [0, 0]
+                        let z = c.web.pageZoom
+                        let y = v[1].doubleValue * z
+                        let p = c.web.convert(NSPoint(x: v[0].doubleValue * z, y: c.web.isFlipped ? y : c.web.bounds.height - y), to: nil)
+                        for dx in [0.0, 5.0] {
+                            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: p.x + dx, y: p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: c.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { c.window.sendEvent(e) }
+                        }
+                        c.after(1) {
+                            c.web.evaluateJavaScript("[...document.querySelectorAll('li[id^=\"chat-messages-\"]')].pop().querySelectorAll('[aria-label][role=button]').length + ' buttons: ' + [...[...document.querySelectorAll('li[id^=\"chat-messages-\"]')].pop().querySelectorAll('[aria-label][role=button]')].map(b => b.getAttribute('aria-label')).join(', ')") { r, _ in
+                                print("hover:", r ?? "nil"); next(0)
+                            }
+                        }
+                    }
                 case "openFirstDM":
                     c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)

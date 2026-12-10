@@ -5,6 +5,7 @@ li:has(a[href="/store"]), li:has(a[href="/shop"]), li:has(a[href^="/quest-home"]
 li:has(a[href^="/discovery/quests"]),
 [class*="nowPlayingColumn"], [class*="giftButton"],
 [aria-label="Send a gift"], [aria-label="Open sticker picker"],
+[aria-label="Add Super Reaction"], [aria-label="Super Reactions"],
 
 /* Settings: Nitro, Server Boost and Gift Inventory (Subscriptions and Billing stay) */
 [data-settings-sidebar-item="nitro_panel"], [data-settings-sidebar-item="premium_guild_subscriptions_panel"],
