@@ -45,7 +45,7 @@ enum Prefs {
     // Hibernate When Hidden: after a long hide, Discord's page is shut down and a small read-only gateway watcher
     // keeps notifications coming. Off by default: it is an API client, which Discord's terms don't allow.
     static var hibernate: Bool {
-        get { UserDefaults.standard.bool(forKey: "hibernate") }
+        get { ProcessInfo.processInfo.environment["HUSH_HIBERNATE"] != nil || UserDefaults.standard.bool(forKey: "hibernate") }
         set { UserDefaults.standard.set(newValue, forKey: "hibernate") }
     }
     static var zoom: Double {

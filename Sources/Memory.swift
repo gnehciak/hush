@@ -214,7 +214,8 @@ extension Controller {
             window.__hushGo && window.__hushGo('/channels/@me'); return true; })()
         """
         parkedPath = path
-        saveLastView {
+        // The picture is only used when waking from hibernation.
+        (Prefs.hibernate ? saveLastView : { $0() }) {
         self.web.evaluateJavaScript(js) { r, _ in
             if (r as? Bool) != true { self.parkedPath = nil; self.parkSkipped = true }
             if Test.active {
