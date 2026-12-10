@@ -101,6 +101,9 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             self?.titleChanged(web.title ?? "")
         }
         pages.onChange = { [weak self] files in self?.pageChanged(files) }
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.appActiveChanged(false) }
+        nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.appActiveChanged(true) }
         installScripts(pages.current) { [weak self] in self?.web.load(URLRequest(url: home)) }
         pages.start()
         updater.start()
@@ -206,24 +209,51 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func windowDidBecomeKey(_ notification: Notification) { placeButtons() }
     func windowDidExitFullScreen(_ notification: Notification) { placeButtons() }
 
-    // MARK: Memory trim
-    // Discord's page grows over hours. While the window has been hidden a while and no call is on,
-    // a page over the limit is reloaded, which brings it back to about 500 MB. Notifications carry on.
+    // MARK: Memory
+    // Discord's page grows as you move around. In the background (another app in front, or the window hidden)
+    // Hush clears its memory cache and collects garbage after 2 minutes and every 10 minutes after that, which frees
+    // about 200 MB without reloading. Hidden 15 minutes with no call on, a page still over the limit is reloaded.
 
     var hiddenSince: Date?
+    var inactiveSince: Date?
+    var lastRelief = Date.distantPast
     var trimTimer: Timer?
     static let trimAfter: TimeInterval = 15 * 60
-    static var trimLimitMB: Double = 800
+    static var trimLimitMB: Double = 700
+    static let reliefAfter: TimeInterval = 2 * 60
+    static let reliefEvery: TimeInterval = 10 * 60
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if window.occlusionState.contains(.visible) {
-            hiddenSince = nil
+        if window.occlusionState.contains(.visible) { hiddenSince = nil }
+        else if hiddenSince == nil { hiddenSince = Date() }
+        backgroundChanged()
+    }
+
+    func appActiveChanged(_ active: Bool) {
+        inactiveSince = active ? nil : (inactiveSince ?? Date())
+        backgroundChanged()
+    }
+
+    // The one-minute tick only runs while Hush is in the background.
+    func backgroundChanged() {
+        let background = hiddenSince != nil || inactiveSince != nil
+        if background, trimTimer == nil {
+            let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.backgroundTick() }
+            t.tolerance = 15
+            RunLoop.main.add(t, forMode: .common)
+            trimTimer = t
+        } else if !background {
             trimTimer?.invalidate(); trimTimer = nil
-        } else if hiddenSince == nil {
-            hiddenSince = Date()
-            trimTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.quietWork() }
-            trimTimer?.tolerance = 15
         }
+    }
+
+    func backgroundTick() {
+        let since = [hiddenSince, inactiveSince].compactMap { $0 }.min()
+        if let since, Date().timeIntervalSince(since) >= Self.reliefAfter,
+           Date().timeIntervalSince(lastRelief) >= Self.reliefEvery {
+            relieveMemory()
+        }
+        quietWork()
     }
 
     func pageMemoryMB() -> Double? {
@@ -233,6 +263,16 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
         }
         return ok == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : nil
+    }
+
+    // Only this app's page. (WebKit's global low-memory signal frees about 130 MB more, but reaches Safari, Mail
+    // and every other WebKit app, so it isn't used.)
+    func relieveMemory() {
+        lastRelief = Date()
+        WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {}
+        let pool = web.configuration.processPool
+        let gc = NSSelectorFromString("_garbageCollectJavaScriptObjectsForTesting")
+        if pool.responds(to: gc) { pool.perform(gc) }
     }
 
     func trimIfNeeded() {
@@ -585,6 +625,33 @@ enum Test {
     static var done = false
 
     static func loaded(_ c: Controller) {
+        if !done {
+            // HUSH_CLICKS="sel1;;sel2": clicks each selector's first match, 2 s apart, starting at 3 s.
+            for (i, sel) in (ProcessInfo.processInfo.environment["HUSH_CLICKS"] ?? "").components(separatedBy: ";;").enumerated() where !sel.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i) * 2) {
+                    c.web.evaluateJavaScript("document.querySelector(\(jsString(sel)))?.click()")
+                }
+            }
+            }
+        // HUSH_MEMTEST=1: opens 15 DMs in turn to grow the page, then reports memory before and after relieveMemory().
+        if ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil, !done {
+            done = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                c.web.evaluateJavaScript("""
+                  (async () => { const links = [...document.querySelectorAll('nav[aria-label="Private channels"] a[href^="/channels/@me/"]')].slice(0, 15);
+                    for (const a of links) { a.click(); await new Promise(r => setTimeout(r, 1500)); } return links.length; })()
+                """) { _, _ in }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                    print("after browsing:", Int(c.pageMemoryMB() ?? -1), "MB")
+                    c.relieveMemory()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                        print("after cache clear + GC:", Int(c.pageMemoryMB() ?? -1), "MB")
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+            return
+        }
         // HUSH_TRIMTEST=1: pretends the window has been hidden long enough and the limit is low.
         if trim, !done {
             done = true
@@ -605,7 +672,7 @@ enum Test {
             if let path = ProcessInfo.processInfo.environment["HUSH_DUMP_PATH"] {
                 c.web.evaluateJavaScript("history.pushState({}, '', '\(path)'); dispatchEvent(new PopStateEvent('popstate'))")
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
                 c.web.evaluateJavaScript(Test.timers ? "window.__hushTimers = Object.assign(window.__hushTimers, {raf: 0, timeouts: {}, intervalFires: {}})" : "1") { _, _ in }
                 DispatchQueue.main.asyncAfter(deadline: .now() + (Test.timers ? 30 : 0)) {
                 c.web.evaluateJavaScript(Test.timers ? "JSON.stringify(window.__hushTimers)" : dumpScript) { r, e in
@@ -626,7 +693,7 @@ enum Test {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
-            c.web.evaluateJavaScript("[document.title, navigator.userAgent, typeof Notification, Notification.permission, !!document.getElementById('hush-clean'), location.href].join(' | ')") { r, _ in
+            c.web.evaluateJavaScript("[document.title, typeof Notification, Notification.permission, !!document.getElementById('hush-clean'), (document.getElementById('hush-clean')||{}).textContent?.length, 'blocked=' + (window.__hushBlocked && window.__hushBlocked()), location.href].join(' | ')") { r, _ in
                 print("page:", r ?? "nil")
                 c.web.takeSnapshot(with: nil) { image, _ in
                     guard let image else { NSApp.terminate(nil); return }

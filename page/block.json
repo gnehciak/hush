@@ -1,6 +1,50 @@
 [
-  { "trigger": { "url-filter": "^https?://([^/]+\\.)?discord(app)?\\.com/api/v[0-9]+/(science|track|metrics)" }, "action": { "type": "block" } },
-  { "trigger": { "url-filter": "^https?://([^/]+\\.)?discord(app)?\\.com/error-reporting-proxy" }, "action": { "type": "block" } },
-  { "trigger": { "url-filter": "^https?://([^/]+\\.)?discord(app)?\\.com/cdn-cgi/rum" }, "action": { "type": "block" } },
-  { "trigger": { "url-filter": "^https?://([^/]+\\.)?sentry\\.io/" }, "action": { "type": "block" } }
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*discord[a-z]*\\.com/api/v[0-9]+/science"
+  },
+  "action": {
+   "type": "block"
+  }
+ },
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*discord[a-z]*\\.com/api/v[0-9]+/track"
+  },
+  "action": {
+   "type": "block"
+  }
+ },
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*discord[a-z]*\\.com/api/v[0-9]+/metrics"
+  },
+  "action": {
+   "type": "block"
+  }
+ },
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*discord[a-z]*\\.com/error-reporting-proxy"
+  },
+  "action": {
+   "type": "block"
+  }
+ },
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*discord[a-z]*\\.com/cdn-cgi/rum"
+  },
+  "action": {
+   "type": "block"
+  }
+ },
+ {
+  "trigger": {
+   "url-filter": "^https?://[^/]*sentry\\.io/"
+  },
+  "action": {
+   "type": "block"
+  }
+ }
 ]
