@@ -301,6 +301,20 @@ enum Test {
                 case "wakeToFirstDM":
                     c.wake(to: Test.firstDMPath)
                     next(10)
+                case "wakeTimed":
+                    // Notification click while hibernated → the DM's messages on screen.
+                    let path = Test.firstDMPath ?? "/channels/@me"
+                    let id = path.split(separator: "/").last.map(String.init) ?? ""
+                    let t0 = Date()
+                    c.open(path: path)
+                    func poll() {
+                        c.web.evaluateJavaScript("!!document.querySelector('li[id^=\"chat-messages-\(id)-\"]')") { r, _ in
+                            if (r as? Bool) == true { print(String(format: "wake: messages on screen after %.2f s", Date().timeIntervalSince(t0))); next(2) }
+                            else if Date().timeIntervalSince(t0) > 20 { print("wake: not ready after 20 s"); next(0) }
+                            else { c.after(0.05, poll) }
+                        }
+                    }
+                    c.after(0.05, poll)
                 case "clickFirstDM":
                     c.open(path: Test.firstDMPath ?? "/channels/@me")
                     next(10)
@@ -405,6 +419,7 @@ enum Test {
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)
+                case "showquick": c.window.orderFrontRegardless(); next(0.3)
                 case "relief": c.relieveMemory(); next(8)
                 case "global": c.relieveMemory(global: true); next(8)
                 case "park": c.park(); next(8)

@@ -95,8 +95,9 @@ extension Controller {
         let back = parkedPath ?? pendingPath ?? (url.path.hasPrefix("/channels/") ? url.path : nil)
         parkedPath = nil
         pendingPath = back
+        let wasParked = parkedPath != nil
         let probe = "[window.__hushSuperProps || '', document.querySelector('section[aria-label=\"User status and settings\"] [role=img][aria-label]')?.getAttribute('aria-label') || '']"
-        web.evaluateJavaScript(probe) { r, _ in
+        let go = { self.web.evaluateJavaScript(probe) { r, _ in
             let found = r as? [String] ?? []
             let props = found.first.flatMap { $0.isEmpty ? nil : $0 }
             let dnd = found.count > 1 && found[1].contains("Do Not Disturb")
@@ -133,7 +134,9 @@ extension Controller {
                                         baseURL: URL(string: "https://discord.com/hush-hibernate")!)
                 self.after(6) { self.hibernateToken?("") }
             }
-        }
+        } }
+        // The picture of where you were: already taken if Discord was parked first.
+        if wasParked && FileManager.default.fileExists(atPath: lastViewURL.path) { go() } else { saveLastView(then: go) }
     }
 
     // WebKit's networking and GPU processes aren't needed with no page, but WebKit restarts the networking process
@@ -171,6 +174,9 @@ extension Controller {
         placeButtons()
         if let files = pendingFiles { pendingFiles = nil; installScripts(files) }
         web.load(URLRequest(url: URL(string: "https://discord.com" + (target ?? "/app"))!))
+        // Showing the window: the picture of where you were until Discord is drawn. A notification click goes
+        // somewhere else, so the picture would be wrong.
+        if path == nil { coverWithLastView(until: target ?? "/channels/@me") } else { dropLastView() }
         NSLog("Hush: awake")
     }
 
@@ -208,7 +214,8 @@ extension Controller {
             window.__hushGo && window.__hushGo('/channels/@me'); return true; })()
         """
         parkedPath = path
-        web.evaluateJavaScript(js) { r, _ in
+        saveLastView {
+        self.web.evaluateJavaScript(js) { r, _ in
             if (r as? Bool) != true { self.parkedPath = nil; self.parkSkipped = true }
             if Test.active {
                 self.web.evaluateJavaScript("window.__hushParkInfo") { info, _ in
@@ -217,10 +224,12 @@ extension Controller {
             }
             self.after(3) { self.relieveMemory() }
         }
+        }
     }
 
     func unpark() {
         parkSkipped = false
+        dropLastView()
         guard let path = parkedPath ?? pendingPath else { return }
         parkedPath = nil
         pendingPath = nil
@@ -291,5 +300,55 @@ extension Controller {
         NSApp.dockTile.badgeLabel = badge
         let parts = title.components(separatedBy: " | ").dropFirst()
         window.title = parts.isEmpty ? "Hush" : parts.joined(separator: " – ")
+    }
+
+    // MARK: Last view
+    // Waking from hibernation takes about 2.6 s to a drawn conversation. The window shows a picture of where you
+    // were until then. The picture is taken as Discord is parked or hibernated, kept on disk (not in memory) and
+    // deleted on wake.
+
+    var lastViewURL: URL { supportDir.appendingPathComponent("last-view.png") }
+
+    func saveLastView(then done: @escaping () -> Void) {
+        web.takeSnapshot(with: nil) { image, _ in
+            if let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: self.lastViewURL, options: .atomic)
+            }
+            done()
+        }
+    }
+
+    func dropLastView() {
+        try? FileManager.default.removeItem(at: lastViewURL)
+    }
+
+    // Shows the saved picture over the page until Discord has drawn `path`, then fades it out.
+    func coverWithLastView(until path: String) {
+        defer { dropLastView() }
+        guard let image = NSImage(contentsOf: lastViewURL), let content = window.contentView else { return }
+        let cover = NSImageView(frame: content.bounds)
+        cover.image = image
+        cover.imageScaling = .scaleAxesIndependently
+        cover.autoresizingMask = [.width, .height]
+        content.addSubview(cover, positioned: .above, relativeTo: web)
+        let channel = path.split(separator: "/").count == 3 ? String(path.split(separator: "/").last!) : nil
+        let ready = channel.map { "!!document.querySelector('li[id^=\"chat-messages-\($0)-\"]')" }
+            ?? "!!document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]')"
+        let start = Date()
+        func poll() {
+            web.evaluateJavaScript(ready) { r, _ in
+                if (r as? Bool) == true || Date().timeIntervalSince(start) > 10 {
+                    NSAnimationContext.runAnimationGroup({ ctx in
+                        ctx.duration = 0.15
+                        cover.animator().alphaValue = 0
+                    }, completionHandler: { cover.removeFromSuperview() })
+                    if Test.active { print(String(format: "cover: removed after %.2f s", Date().timeIntervalSince(start))) }
+                } else {
+                    self.after(0.1, poll)
+                }
+            }
+        }
+        after(0.1, poll)
     }
 }
