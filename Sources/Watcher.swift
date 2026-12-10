@@ -30,6 +30,7 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
     private var acked = true
     private var running = false
     private var retries = 0
+    private var dIsArray: [[String: Any]]?   // the current event's payload when it is a list (SESSIONS_REPLACE)
 
     // What READY tells us, kept small.
     private(set) var me = ""
@@ -176,7 +177,9 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
             let resumable = p["d"] as? Bool ?? false
             if !resumable { sessionID = nil; seq = nil }
             DispatchQueue.main.asyncAfter(deadline: .now() + Double.random(in: 1...5)) { [weak self] in self?.identify() }
-        case 0: dispatch(p["t"] as? String ?? "", p["d"] as? [String: Any] ?? [:])
+        case 0:
+            dIsArray = p["d"] as? [[String: Any]]
+            dispatch(p["t"] as? String ?? "", p["d"] as? [String: Any] ?? [:])
         default: break
         }
     }
@@ -227,6 +230,14 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
         case "CHANNEL_CREATE", "CHANNEL_UPDATE", "THREAD_CREATE": addChannel(d, guild: d["guild_id"] as? String)
         case "USER_GUILD_SETTINGS_UPDATE": addSettings(d)
         case "CALL_CREATE": call(d)
+        case "SESSIONS_REPLACE":
+            // The account's overall status is the session called "all" (or the first one).
+            let sessions = (d["sessions"] as? [[String: Any]]) ?? (dIsArray ?? [])
+            let all = sessions.first { $0["session_id"] as? String == "all" } ?? sessions.first
+            if let status = all?["status"] as? String {
+                let now = status == "dnd"
+                if now != dnd { dnd = now; log("status \(status)") }
+            }
         case "RELATIONSHIP_ADD":
             if d["type"] as? Int == 2, let id = d["id"] as? String { blocked.insert(id) }
         case "RELATIONSHIP_REMOVE":
@@ -389,6 +400,8 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
 
     // Tests feed made-up events through the same rules.
     func testDecide(_ d: [String: Any]) -> WatchedMessage? { decide(d) }
+    func testSessions(_ list: [[String: Any]]) { dIsArray = list; dispatch("SESSIONS_REPLACE", [:]) }
+    var isDND: Bool { dnd }
     func testReady(_ d: [String: Any], me id: String, dnd: Bool) { self.dnd = dnd; ready(d); if me.isEmpty { me = id } }
 }
 

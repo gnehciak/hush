@@ -457,6 +457,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         note.body = m.body
         note.threadIdentifier = m.thread
         note.userInfo = ["path": m.path]
+        note.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
         hibernateBadge += 1
         NSApp.dockTile.badgeLabel = String(hibernateBadge)
@@ -1054,7 +1055,16 @@ enum Test {
         dndWatcher.testReady(ready, me: "1", dnd: true)
         let dndOK = dndWatcher.testDecide(cases[0].1) == nil
         print(dndOK ? "rule ok:  " : "rule FAIL:", "Do Not Disturb silences DMs")
-        print("rules:", pass + (dndOK ? 1 : 0), "of", cases.count + 1, "passed")
+        // Status change while hibernated: SESSIONS_REPLACE with the "all" session.
+        let live = Watcher()
+        live.testReady(ready, me: "1", dnd: false)
+        live.testSessions([["session_id": "abc", "status": "online"], ["session_id": "all", "status": "dnd"]])
+        let toDND = live.isDND && live.testDecide(cases[0].1) == nil
+        live.testSessions([["session_id": "all", "status": "online"]])
+        let back = !live.isDND && live.testDecide(cases[0].1) != nil
+        print(toDND ? "rule ok:  " : "rule FAIL:", "status changed to Do Not Disturb")
+        print(back ? "rule ok:  " : "rule FAIL:", "status changed back to online")
+        print("rules:", pass + (dndOK ? 1 : 0) + (toDND ? 1 : 0) + (back ? 1 : 0), "of", cases.count + 3, "passed")
     }
     // HUSH_MEMORY='{"parkAfter":5}' overrides the memory tuning in tests.
     static let memoryOverrides: [String: Double] = {
