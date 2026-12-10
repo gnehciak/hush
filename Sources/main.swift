@@ -14,6 +14,14 @@ func isDiscord(_ url: URL?) -> Bool {
     return ["discord.com", "discordapp.com"].contains { host == $0 || host.hasSuffix("." + $0) }
 }
 
+// Calls a private Objective-C setter that takes a BOOL, if the object has it.
+func setPrivateBool(_ obj: NSObject, _ selector: String, _ value: Bool) {
+    let sel = NSSelectorFromString(selector)
+    guard obj.responds(to: sel), let m = class_getInstanceMethod(type(of: obj), sel) else { return }
+    typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+    unsafeBitCast(method_getImplementation(m), to: Setter.self)(obj, sel, value)
+}
+
 func jsString(_ s: String) -> String {
     let data = try! JSONSerialization.data(withJSONObject: [s])
     let json = String(data: data, encoding: .utf8)!
@@ -75,6 +83,12 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.isFraudulentWebsiteWarningEnabled = false
+        if Lab.flags.contains("throttle") {
+            for sel in ["_setHiddenPageDOMTimerThrottlingEnabled:", "_setHiddenPageDOMTimerThrottlingAutoIncreases:",
+                        "_setPageVisibilityBasedProcessSuppressionEnabled:"] {
+                setPrivateBool(config.preferences, sel, true)
+            }
+        }
         let ucc = config.userContentController
 
         web = HushWebView(frame: .zero, configuration: config)
@@ -246,7 +260,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     enum Memory {
         static let defaults: [String: Double] = [
             "reliefAfter": 30, "reliefEvery": 180, "reliefAboveMB": 300,
-            "parkAfter": 30, "hibernateAfter": 600,
+            "parkAfter": 30, "hibernateAfter": 300,
             "reloadAfter": 300, "reloadAboveMB": 500, "reloadEvery": 1200,
         ]
     }
@@ -282,7 +296,12 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func backgroundTick() {
-        if hibernating { stopHelpers(); return }
+        if hibernating {
+            // Nothing is open, so an app update can go in now; the new copy starts hidden and hibernates again later.
+            if updater.hasUpdate, !unloading { relaunching = true; NSApp.terminate(nil); return }
+            stopHelpers()
+            return
+        }
         if Prefs.hibernate, let hidden = hiddenSince, Date().timeIntervalSince(hidden) >= memory("hibernateAfter"), !inCall {
             hibernate()
             return
@@ -719,7 +738,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if !Prefs.hibernate {
             let alert = NSAlert()
             alert.messageText = "Hibernate When Hidden"
-            alert.informativeText = "After the window has been hidden 10 minutes, Discord's page is shut down and Hush keeps a small read-only connection for notifications. Discord's terms don't allow third-party clients, so this carries some risk to the account."
+            alert.informativeText = "After the window has been hidden 5 minutes, Discord's page is shut down and Hush keeps a small read-only connection for notifications. Discord's terms don't allow third-party clients, so this carries some risk to the account."
             alert.addButton(withTitle: "Turn On")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -767,7 +786,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = buildMenu(controller)
         UNUserNotificationCenter.current().delegate = controller
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
-        if !Test.active && !CommandLine.arguments.contains("--background") { controller.show() }
+        if !Test.active && !CommandLine.arguments.contains("--background") {
+            controller.show()
+        } else if !Test.active {
+            // Started hidden (after a background update): no occlusion change will arrive to say so.
+            controller.hiddenSince = Date()
+            controller.backgroundChanged()
+        }
     }
 
     // Discord keeps the login token in memory and writes it back only as the page unloads,

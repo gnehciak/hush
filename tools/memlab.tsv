@@ -250,3 +250,42 @@
 2026-12-11 01:15	dbl		dbltest	318	494
 2026-12-11 01:16	dbl		fresh	367	535
 2026-12-11 01:16	dbl		dbltest	351	518
+2026-12-11 01:22	base		fresh	363	454
+2026-12-11 01:22	base		wait30	356	442
+2026-12-11 01:22	base		hide	355	441
+2026-12-11 01:22	base		park	355	441
+2026-12-11 01:22	base		wait60	348	434
+2026-12-11 01:22	base		wait60	348	434
+2026-12-11 01:22	base		wait60	348	433
+2026-12-11 01:22	base		wait60	358	498
+2026-12-11 01:27	throttle	throttle	fresh	360	451
+2026-12-11 01:27	throttle	throttle	wait30	353	439
+2026-12-11 01:27	throttle	throttle	hide	349	434
+2026-12-11 01:27	throttle	throttle	park	349	435
+2026-12-11 01:27	throttle	throttle	wait60	347	432
+2026-12-11 01:27	throttle	throttle	wait60	346	431
+2026-12-11 01:27	throttle	throttle	wait60	345	430
+2026-12-11 01:27	throttle	throttle	wait60	356	499
+2026-12-11 01:36	norelief		fresh	364	455
+2026-12-11 01:36	norelief		wait30	353	441
+2026-12-11 01:36	norelief		hide	353	441
+2026-12-11 01:36	norelief		park	352	440
+2026-12-11 01:36	norelief		wait60	350	437
+2026-12-11 01:36	norelief		wait60	349	436
+2026-12-11 01:36	norelief		wait60	348	434
+2026-12-11 01:36	norelief		wait60	358	500
+2026-12-11 01:36	rules		fresh	320	465
+2026-12-11 01:36	rules		rules	313	458
+2026-12-11 01:40	regress		fresh	406	573
+2026-12-11 01:40	regress		rememberDM	440	692
+2026-12-11 01:40	regress		tour	419	538
+2026-12-11 01:40	regress		hide	417	536
+2026-12-11 01:40	regress		wait35	362	523
+2026-12-11 01:40	regress		where	359	521
+2026-12-11 01:40	regress		hibernate	0	34
+2026-12-11 01:40	regress		watcher	0	34
+2026-12-11 01:40	regress		drop	0	39
+2026-12-11 01:40	regress		wait20	0	169
+2026-12-11 01:40	regress		clickFirstDM	411	571
+2026-12-11 01:40	regress		where	410	570
+2026-12-11 01:40	regress		dbltest	347	513

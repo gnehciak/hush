@@ -8,6 +8,6 @@
   "reloadAfter": 300,
   "reloadAboveMB": 500,
   "reloadEvery": 1200,
-  "hibernateAfter": 600
+  "hibernateAfter": 300
  }
 }

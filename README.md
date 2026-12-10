@@ -65,7 +65,7 @@ Measured with `tools/memlab.py` (a fixed tour of 12 DMs and a server's channels,
 - **No spare web processes**: WebKit normally keeps a prewarmed web process (50–90 MB) and a process cache; Hush has one page, so both are off.
 - **Parking**: 30 s after the window is fully hidden or covered (no call on), Discord is moved to its Friends page and memory is cleared, freeing the open channel's messages, images and layout (75 MB with the JIT off, 200 MB with it on). Showing the window goes straight back. A notification click goes to the notification's channel instead.
 - **Fresh process**: hidden 5 min, no call, page over 500 MB, at most every 20 min: the page is unloaded (Discord writes its login token back) and a new web process starts, down to about 290 MB. A reload in the same process keeps more.
-- **Hibernate When Hidden** (View menu, off by default): after 10 min hidden with no call on, Discord's page is unloaded (it writes its token back), the token is read from localStorage, the web process is shut down and `Sources/Watcher.swift` keeps one read-only gateway connection for notifications, identifying with the web client's own X-Super-Properties. It applies the account's mute and notification settings, blocks and Do Not Disturb (`HUSH_MEMTEST=rules`: 14/14). Showing the window or clicking a notification loads Discord again, at that conversation. Measured: all of Hush 52 MB while hibernated, about 0.1% CPU. It is an API client, which Discord's terms don't allow, hence opt-in.
+- **Hibernate When Hidden** (View menu, off by default): after 5 min hidden with no call on, Discord's page is unloaded (it writes its token back), the token is read from localStorage, the web process is shut down and `Sources/Watcher.swift` keeps one read-only gateway connection for notifications, identifying with the web client's own X-Super-Properties. It applies the account's mute and notification settings, blocks and Do Not Disturb (`HUSH_MEMTEST=rules`: 14/14). Showing the window or clicking a notification loads Discord again, at that conversation. While hibernated the web view is out of the window and WebKit's networking and GPU processes are stopped whenever they grow past 20 MB (WebKit restarts networking within seconds, so it isn't stopped outright). Measured over 8 min: all of Hush 24–33 MB, 0.2 s of CPU in total. The watcher resumes after drops (replaying missed events) and reconnects as soon as the Mac wakes. App updates install during hibernation. It is an API client, which Discord's terms don't allow, hence opt-in.
 - **Cache clearing**: in the background, after 30 s and every 3 min while the page is over 300 MB: memory cache cleared and JavaScript garbage collected.
 - Tried and dropped: WebKit's global low-memory signal (reaches Safari and Mail too, gains inconsistent), `content-visibility: hidden` and `display: none` on the page (30–40 MB at most).
 
@@ -75,3 +75,11 @@ The numbers above live in `page/manifest.json` "memory", so a push retunes insta
 
 Measured 10 Dec 2026, signed in and idle: about 1.1–1.6% CPU and 600–650 MB in all. Hush itself is 0.1% and 22 MB, and Discord's page is about 500–550 MB. Hiding the window doesn't lower it, because the page keeps its connection open for notifications. Its idle timers are light: a few every 10–30 s.
 
+
+### Hidden CPU
+
+Hidden but awake, the page uses about 3% of a core with the JIT off (1.5% with it on). A 30 s sample shows it is Discord's own work (garbage collection and re-parsing its code while it handles live events), not Hush's cache clearing: with clearing off the CPU is the same. WebKit's hidden-page timer throttling and process suppression switches made no difference. Hibernation is the answer for long hides.
+
+### Double-click edit and reply
+
+`HUSH_MEMTEST=dbltest` (with `HUSH_DBL_DM=n` for the nth DM) sends real mouse events: it double-clicks the text of one of your messages and one of someone else's, checks an edit box or reply bar opened, then presses Esc. 8 of 9 passed across six DMs; the miss was a message with no Reply button. Double-clicking a name, link, mention or emoji keeps Discord's own behaviour.
