@@ -56,7 +56,7 @@ proc = subprocess.Popen([APP, "-devPageDir", ""], env=env, stdout=subprocess.PIP
 results = []
 print(f"== {label} (HUSH_LAB={lab or '-'})")
 for line in proc.stdout:
-    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:", "hibernated:", "watcher:", "notify:", "rule", "first DM:", "watcher log:", "procs t=")): print("  ", line.strip())
+    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:", "hibernated:", "watcher:", "notify:", "rule", "first DM:", "watcher log:", "procs t=", "dbl:")): print("  ", line.strip())
     m = re.match(r"MEM-PHASE (\S+) (\d+)", line)
     if not m: continue
     name, page_pid = m.group(1), int(m.group(2))

@@ -871,6 +871,92 @@ enum Test {
     static let memtest = ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil
     static var firstDMPath: String?
 
+    // Real mouse events into the web view: hover messages to find one of mine and one of someone else's,
+    // double-click each and check that an edit box or a reply bar opens. Esc closes it again; nothing is sent.
+    static func doubleClickTest(_ c: Controller, done: @escaping () -> Void) {
+        c.window.acceptsMouseMovedEvents = true
+        NSApp.activate(ignoringOtherApps: true)
+        c.window.makeKeyAndOrderFront(nil)
+        func point(_ r: [String: Double]) -> NSPoint {
+            let z = c.web.pageZoom
+            let x = (r["x"]! + 12) * z, y = (r["y"]! + r["h"]! / 2) * z
+            return c.web.convert(NSPoint(x: x, y: c.web.isFlipped ? y : c.web.bounds.height - y), to: nil)
+        }
+        func mouse(_ type: NSEvent.EventType, _ p: NSPoint, clicks: Int = 1) {
+            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: c.window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) {
+                c.window.sendEvent(e)
+            }
+        }
+        func key(_ code: UInt16, _ chars: String) {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: c.window.windowNumber, context: nil, characters: chars,
+                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) { c.window.sendEvent(e) }
+            }
+        }
+        let list = """
+          document.querySelectorAll('nav[aria-label="Private channels"] a[href^="/channels/@me/"]')[\(ProcessInfo.processInfo.environment["HUSH_DBL_DM"] ?? "0")].click();
+          await new Promise(r => setTimeout(r, 3000));
+          const me = document.querySelector('section[aria-label="User status and settings"] [class*="panelTitleContainer"]')?.textContent?.trim();
+          let author = '';
+          const rows = [...document.querySelectorAll('li[id^="chat-messages-"]')].map(li => {
+            const h = li.querySelector('[id^="message-username-"]'); if (h) author = h.textContent.trim();
+            const c = li.querySelector('[id^="message-content-"]'); if (!c || !c.textContent.trim()) return null;
+            // A plain text node in the message (not a link, mention or emoji), and the box around its first few letters.
+            const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT, { acceptNode: n => n.textContent.trim().length > 2 && !n.parentElement.closest('a, [role=button], code, pre') ? 1 : 3 });
+            const t = walker.nextNode(); if (!t) return null;
+            const range = document.createRange(); range.setStart(t, 0); range.setEnd(t, Math.min(3, t.textContent.length));
+            const r = range.getBoundingClientRect();
+            return { id: li.id, x: r.x - 10, y: r.y, h: r.height, own: author.startsWith(me || '?') };
+          }).filter(Boolean).filter(r => r.y > 60 && r.y < innerHeight - 80);
+          return rows.reverse();
+        """
+        c.web.callAsyncJavaScript(list, arguments: [:], in: nil, in: .page) { r in
+            let rects = ((try? r.get()) as? [[String: Any]] ?? []).map { d -> (String, [String: Double]) in
+                (d["id"] as! String, ["x": (d["x"] as! NSNumber).doubleValue, "y": (d["y"] as! NSNumber).doubleValue, "h": (d["h"] as! NSNumber).doubleValue])
+            }
+            print("dbl: candidates", rects.count)
+            let raw = (try? r.get()) as? [[String: Any]] ?? []
+            let own = zip(rects, raw).first { ($0.1["own"] as? Bool) == true }?.0
+            let other = zip(rects, raw).first { ($0.1["own"] as? Bool) == false }?.0
+            print("dbl: own found", own != nil, "other found", other != nil)
+            func check(_ label: String, _ target: (String, [String: Double])?, then: @escaping () -> Void) {
+                guard let (id, rect) = target else { print("dbl:", label, "no message found"); then(); return }
+                let p = point(rect)
+                mouse(.mouseMoved, p)
+                let cx = rect["x"]! + 12, cy = rect["y"]! + rect["h"]! / 2
+                c.web.evaluateJavaScript("""
+                  (() => { const el = document.elementFromPoint(\(cx), \(cy)); const li = document.getElementById('\(id)');
+                    const skip = el && el.closest('a, button, img, video, pre, code, input, textarea, [role=button], [contenteditable=true], [class*="embed"], [class*="reactions"], [class*="attachment"]');
+                    return [el ? el.tagName + '.' + String(el.className).slice(0, 40) : 'none', skip ? skip.tagName + '.' + String(skip.className).slice(0, 40) + '[' + (skip.getAttribute('role')||'') + ']' : '-',
+                      !!li?.querySelector('[aria-label="Edit"]'), !!li?.querySelector('[aria-label="Reply"]'), li?.contains(el)].join(' ; '); })()
+                """) { r, _ in print("dbl: under pointer", label, "→", r ?? "nil") }
+                c.after(0.3) {
+                    mouse(.leftMouseDown, p, clicks: 1); mouse(.leftMouseUp, p, clicks: 1)
+                    mouse(.leftMouseDown, p, clicks: 2); mouse(.leftMouseUp, p, clicks: 2)
+                    c.after(1.0) {
+                        c.web.evaluateJavaScript("[!!document.getElementById('\(id)')?.querySelector('[role=\"textbox\"]'), /Replying to/.test(document.querySelector('form')?.textContent || ''), getSelection().toString().length]") { r, _ in
+                            let v = r as? [Any] ?? []
+                            print("dbl:", label, "editing", v.first ?? "?", "replying", v.count > 1 ? v[1] : "?", "selected chars", v.count > 2 ? v[2] : "?")
+                            key(53, "\u{1b}")
+                            c.after(0.6) {
+                                key(53, "\u{1b}")
+                                c.after(0.6) {
+                                    c.web.evaluateJavaScript("[document.querySelectorAll('li[id^=\"chat-messages-\"] [role=\"textbox\"]').length, /Replying to/.test(document.querySelector('form')?.textContent || '')]") { r, _ in
+                                        print("dbl: after Esc", r ?? "nil")
+                                        then()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            check("own message", own) { check("other's message", other) { done() } }
+        }
+    }
+
     // Made-up events through the watcher's notification rules, against a made-up READY.
     static func rules(_ c: Controller) {
         let w = Watcher()
@@ -1050,6 +1136,7 @@ enum Test {
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
                     next(10)
                 case "drop": c.watcher.testDrop(); next(15)
+                case "dbltest": Test.doubleClickTest(c) { next(1) }
                 case "watchprocs":
                     let pool = c.web.configuration.processPool
                     let store = WKWebsiteDataStore.default()
