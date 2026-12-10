@@ -357,3 +357,14 @@
 2026-12-11 02:13	shots		clickFirstDM	530	631
 2026-12-11 02:13	shots		wait5	294	390
 2026-12-11 02:13	shots		shot2	294	390
+2026-12-11 02:15	voice		fresh	402	479
+2026-12-11 02:15	voice		wait5	402	478
+2026-12-11 02:15	voice		fakevoice	401	477
+2026-12-11 02:15	voice		hide	401	477
+2026-12-11 02:15	voice		hibernate	397	473
+2026-12-11 02:15	voice		hibernated?	397	473
+2026-12-11 02:15	voice		show	395	472
+2026-12-11 02:15	voice		unfakevoice	395	472
+2026-12-11 02:15	voice		hide	236	311
+2026-12-11 02:15	voice		hibernate	0	28
+2026-12-11 02:15	voice		hibernated?	0	28

@@ -353,6 +353,13 @@ enum Test {
                 case let sname where sname.hasPrefix("shot"):
                     let dir = ProcessInfo.processInfo.environment["HUSH_SHOT_DIR"] ?? NSTemporaryDirectory()
                     shot(c, to: (dir as NSString).appendingPathComponent(sname + ".png")) { next(0) }
+                case "fakevoice", "unfakevoice":
+                    let add = step == "fakevoice"
+                    c.web.evaluateJavaScript(add
+                        ? "const d = document.createElement('div'); d.className = 'rtcConnectionStatus_test'; d.id = 'hush-fake-voice'; document.querySelector('section[aria-label=\"User status and settings\"]').prepend(d)"
+                        : "document.getElementById('hush-fake-voice')?.remove()")
+                    c.after(1) { print("voice:", c.voiceConnected, "inCall", c.inCall); next(0) }
+                case "hibernated?": print("hibernating:", c.hibernating); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)
                 case "relief": c.relieveMemory(); next(8)

@@ -55,7 +55,15 @@
     return out.join(' ');
   };
   const unwanted = /activit|soundboard/i;
+  // Tells Hush when a voice connection is up, so it never parks, restarts or hibernates the page during a call
+  // (the microphone alone isn't enough: Discord can release it while you're self-muted).
+  let voice = null;
+  const reportVoice = panel => {
+    const on = !!panel && !!panel.querySelector('[class*="rtcConnectionStatus"], [aria-label="Disconnect"]');
+    if (on !== voice) { voice = on; post({ type: 'voice', on }); }
+  };
   const tidyVoice = () => {
+    reportVoice(document.querySelector('section[aria-label="User status and settings"]'));
     for (const row of document.querySelectorAll('section[aria-label="User status and settings"] [class*="actionButtons_"]')) {
       for (const child of row.children) {
         const btn = child.matches('button, [role=button]') ? child : child.querySelector('button, [role=button]');

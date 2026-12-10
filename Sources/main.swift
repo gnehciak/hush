@@ -187,7 +187,10 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if files.origin == "dev" { web.reload() } else { reloadWhenQuiet = true; quietWork() }
     }
 
-    var inCall: Bool { web.microphoneCaptureState != .none || web.cameraCaptureState != .none }
+    // A call is on when the microphone or camera is in use, or Discord's voice panel says it's connected
+    // (page.js reports that; Discord can release the microphone while you're self-muted).
+    var voiceConnected = false
+    var inCall: Bool { voiceConnected || web.microphoneCaptureState != .none || web.cameraCaptureState != .none }
 
     // Hidden for a minute and no call on: the moment for reloads and app updates.
     var isQuiet: Bool {
@@ -298,6 +301,9 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         case "unnotify":
             guard let id = body["id"] as? Int else { return }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["n\(id)"])
+        case "voice":
+            voiceConnected = body["on"] as? Bool ?? false
+            NSLog("Hush: voice %@", voiceConnected ? "connected" : "disconnected")
         case "token":
             hibernateToken?(body["token"] as? String ?? "")
         case "drag":
