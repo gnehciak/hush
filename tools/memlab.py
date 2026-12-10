@@ -32,23 +32,31 @@ def secs(s):
     while len(p) < 3: p.insert(0, 0)
     return days * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
 
+RESPONSIBLE = os.path.join(ROOT, "build/responsible")
+if not os.path.exists(RESPONSIBLE):
+    subprocess.run(["clang", "-O2", os.path.join(ROOT, "tools/responsible.c"), "-o", RESPONSIBLE], check=True)
+
 def family(app_pid):
-    rows = subprocess.run(["ps", "-axo", "pid=,etime=,comm="], capture_output=True, text=True).stdout.splitlines()
-    age = None
-    procs = []
+    """Hush plus the WebKit helper processes macOS holds Hush responsible for (not other apps' WebKit processes)."""
+    rows = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout.splitlines()
+    webkit = {}
     for r in rows:
-        pid, et, comm = r.split(None, 2)
-        procs.append((int(pid), secs(et), comm.rsplit("/", 1)[-1]))
-        if int(pid) == app_pid: age = secs(et)
-    return [(p, c) for p, a, c in procs
-            if p == app_pid or (age is not None and a <= age + 1 and re.match(r"com\.apple\.WebKit\.", c))]
+        pid, comm = r.split(None, 1)
+        comm = comm.rsplit("/", 1)[-1]
+        if re.match(r"com\.apple\.WebKit\.", comm): webkit[int(pid)] = comm
+    out = [(app_pid, "Hush")]
+    if webkit:
+        resp = subprocess.run([RESPONSIBLE, *map(str, webkit)], capture_output=True, text=True).stdout.split()
+        for pid, owner in zip(resp[::2], resp[1::2]):
+            if int(owner) == app_pid: out.append((int(pid), webkit[int(pid)]))
+    return out
 
 env = dict(os.environ, HUSH_MEMTEST=steps, HUSH_LAB=lab)
 proc = subprocess.Popen([APP, "-devPageDir", ""], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 results = []
 print(f"== {label} (HUSH_LAB={lab or '-'})")
 for line in proc.stdout:
-    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:")): print("  ", line.strip())
+    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:", "hibernated:", "watcher:", "notify:", "rule", "first DM:", "watcher log:")): print("  ", line.strip())
     m = re.match(r"MEM-PHASE (\S+) (\d+)", line)
     if not m: continue
     name, page_pid = m.group(1), int(m.group(2))

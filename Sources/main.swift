@@ -33,6 +33,12 @@ enum Prefs {
         get { UserDefaults.standard.object(forKey: "lowMemory") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "lowMemory") }
     }
+    // Hibernate When Hidden: after a long hide, Discord's page is shut down and a small read-only gateway watcher
+    // keeps notifications coming. Off by default: it is an API client, which Discord's terms don't allow.
+    static var hibernate: Bool {
+        get { UserDefaults.standard.bool(forKey: "hibernate") }
+        set { UserDefaults.standard.set(newValue, forKey: "hibernate") }
+    }
     static var zoom: Double {
         get { UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1 }
         set { UserDefaults.standard.set(newValue, forKey: "zoom") }
@@ -58,6 +64,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     let pages = PageStore()
     let updater = Updater()
     var loadKey = ""
+    var pendingFiles: PageFiles?
     var pageScript = ""
     var reloadWhenQuiet = false
 
@@ -110,6 +117,9 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             self?.titleChanged(web.title ?? "")
         }
         pages.onChange = { [weak self] files in self?.pageChanged(files) }
+        watcher.onNotify = { [weak self] m in self?.watcherNotify(m) }
+        watcher.onSignedOut = { [weak self] in self?.wake() }
+        if Test.active { watcher.log = { print("watcher log:", $0) } }
         let nc = NotificationCenter.default
         nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.appActiveChanged(false) }
         nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.appActiveChanged(true) }
@@ -148,6 +158,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     // start.js and block.json need a reload: straight away from the dev folder, otherwise the next time the window is
     // hidden and no call is on.
     func pageChanged(_ files: PageFiles) {
+        // While hibernating there is no page, and touching the scripts would start an empty web process: wait.
+        if hibernating { pendingFiles = files; return }
         let needsLoad = files.loadKey != loadKey
         let pageChanged = files.page != pageScript
         installScripts(files)
@@ -172,7 +184,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func quietWork() {
-        guard isQuiet, !unloading else { return }
+        guard isQuiet, !unloading, !hibernating else { return }
         if updater.hasUpdate {
             relaunching = true
             NSApp.terminate(nil)
@@ -242,7 +254,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     enum Memory {
         static let defaults: [String: Double] = [
             "reliefAfter": 30, "reliefEvery": 180, "reliefAboveMB": 300,
-            "parkAfter": 30,
+            "parkAfter": 30, "hibernateAfter": 600,
             "reloadAfter": 300, "reloadAboveMB": 500, "reloadEvery": 1200,
         ]
     }
@@ -254,7 +266,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     static var trimAfterOverride: TimeInterval?
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if window.occlusionState.contains(.visible) { hiddenSince = nil; unpark() }
+        if window.occlusionState.contains(.visible) { hiddenSince = nil; if hibernating { wake() } else { unpark() } }
         else if hiddenSince == nil { hiddenSince = Date() }
         backgroundChanged()
     }
@@ -278,6 +290,11 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func backgroundTick() {
+        guard !hibernating else { return }
+        if Prefs.hibernate, let hidden = hiddenSince, Date().timeIntervalSince(hidden) >= memory("hibernateAfter"), !inCall {
+            hibernate()
+            return
+        }
         if let hidden = hiddenSince, Date().timeIntervalSince(hidden) >= memory("parkAfter") { park() }
         let since = [hiddenSince, inactiveSince].compactMap { $0 }.min()
         if let since, Date().timeIntervalSince(since) >= memory("reliefAfter"),
@@ -306,6 +323,79 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         let pool = web.configuration.processPool
         let gc = NSSelectorFromString("_garbageCollectJavaScriptObjectsForTesting")
         if pool.responds(to: gc) { pool.perform(gc) }
+    }
+
+    // MARK: Hibernation
+
+    let watcher = Watcher()
+    var hibernating = false
+    var hibernateToken: ((String) -> Void)?
+    var hibernateBadge = 0
+
+    func hibernate() {
+        guard !hibernating, !unloading, !inCall, let url = web.url, isDiscord(url) else { return }
+        hibernating = true
+        let back = parkedPath ?? pendingPath ?? (url.path.hasPrefix("/channels/") ? url.path : nil)
+        parkedPath = nil
+        pendingPath = back
+        let probe = "[window.__hushSuperProps || '', document.querySelector('section[aria-label=\"User status and settings\"] [role=img][aria-label]')?.getAttribute('aria-label') || '']"
+        web.evaluateJavaScript(probe) { r, _ in
+            let found = r as? [String] ?? []
+            let props = found.first.flatMap { $0.isEmpty ? nil : $0 }
+            let dnd = found.count > 1 && found[1].contains("Do Not Disturb")
+            // Unloading makes Discord write its token back to localStorage; a blank page on discord.com then reads it.
+            self.web.loadHTMLString("", baseURL: nil)
+            self.after(1.0) {
+                var done = false
+                self.hibernateToken = { raw in
+                    guard !done else { return }
+                    done = true
+                    self.hibernateToken = nil
+                    let token = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed) as? String) ?? raw
+                    guard token.count > 20 else { NSLog("Hush: no token to hibernate with"); self.wake(); return }
+                    self.web.loadHTMLString("", baseURL: nil)
+                    self.after(0.5) {
+                        guard self.hibernating else { return }
+                        let kill = NSSelectorFromString("_killWebContentProcessAndResetState")
+                        if self.web.responds(to: kill) { self.web.perform(kill) }
+                        self.hibernateBadge = 0
+                        self.watcher.start(token: token, superProperties: props, dnd: dnd)
+                        NSLog("Hush: hibernating")
+                        if Test.active { print("hibernated: token", token.count, "chars, super props", props != nil, "dnd", dnd) }
+                    }
+                }
+                self.web.loadHTMLString("<!doctype html><script>webkit.messageHandlers.hush.postMessage({type: 'token', token: localStorage.getItem('token') || ''})</script>",
+                                        baseURL: URL(string: "https://discord.com/hush-hibernate")!)
+                self.after(6) { self.hibernateToken?("") }
+            }
+        }
+    }
+
+    // Back to Discord's page: where the window was, or a notification's channel.
+    func wake(to path: String? = nil) {
+        guard hibernating else { return }
+        hibernating = false
+        hibernateToken = nil
+        watcher.stop()
+        let target = path ?? pendingPath
+        pendingPath = nil
+        parkedPath = nil
+        NSApp.dockTile.badgeLabel = nil
+        if let files = pendingFiles { pendingFiles = nil; installScripts(files) }
+        web.load(URLRequest(url: URL(string: "https://discord.com" + (target ?? "/app"))!))
+        NSLog("Hush: awake")
+    }
+
+    func watcherNotify(_ m: WatchedMessage) {
+        let note = UNMutableNotificationContent()
+        note.title = m.title
+        note.body = m.body
+        note.threadIdentifier = m.thread
+        note.userInfo = ["path": m.path]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
+        hibernateBadge += 1
+        NSApp.dockTile.badgeLabel = String(hibernateBadge)
+        if Test.active { print("notify:", m.title, "|", m.body, "|", m.path) }
     }
 
     // Parking: while hidden, Discord is moved to its light Friends page so the open channel's messages, images and
@@ -372,6 +462,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // Discord titles: "(3) Discord | #general | Server" for mentions, "• Discord | …" for unread.
     func titleChanged(_ title: String) {
+        guard !hibernating else { return }
         var badge: String?
         if title.hasPrefix("("), let close = title.firstIndex(of: ")") {
             badge = String(title[title.index(after: title.startIndex)..<close])
@@ -399,6 +490,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         case "unnotify":
             guard let id = body["id"] as? Int else { return }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["n\(id)"])
+        case "token":
+            hibernateToken?(body["token"] as? String ?? "")
         case "drag":
             if let down = web.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1,
                ProcessInfo.processInfo.systemUptime - down.timestamp < 1 {
@@ -417,7 +510,15 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
-        if let id = response.notification.request.content.userInfo["id"] as? Int {
+        if let path = response.notification.request.content.userInfo["path"] as? String {
+            DispatchQueue.main.async {
+                if self.hibernating { self.wake(to: path) }
+                else { self.web.evaluateJavaScript("window.__hushGo && window.__hushGo(\(jsString(path)))") }
+                self.parkedPath = nil
+                self.pendingPath = nil
+                self.show()
+            }
+        } else if let id = response.notification.request.content.userInfo["id"] as? Int {
             DispatchQueue.main.async {
                 self.parkedPath = nil   // the notification's channel wins over the one Discord was parked away from
                 self.pendingPath = nil
@@ -462,7 +563,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if Test.active { print("WEB PROCESS ENDED", loadingFresh ? "(fresh start)" : "") }
-        guard !loadingFresh else { return }
+        guard !loadingFresh, !hibernating else { return }
         NSLog("Hush: web process ended, reloading")
         webView.reload()
     }
@@ -576,6 +677,19 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         NSApp.terminate(nil)
     }
 
+    @objc func toggleHibernate(_ sender: NSMenuItem) {
+        if !Prefs.hibernate {
+            let alert = NSAlert()
+            alert.messageText = "Hibernate When Hidden"
+            alert.informativeText = "After the window has been hidden 10 minutes, Discord's page is shut down and Hush keeps a small read-only connection for notifications. Discord's terms don't allow third-party clients, so this carries some risk to the account."
+            alert.addButton(withTitle: "Turn On")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        Prefs.hibernate.toggle()
+        if !Prefs.hibernate { wake() }
+    }
+
     @objc func toggleClean(_ sender: NSMenuItem) {
         Prefs.clean.toggle()
         applyClean()
@@ -596,6 +710,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         switch item.action {
         case #selector(toggleClean(_:)): item.state = Prefs.clean ? .off : .on
         case #selector(toggleLowMemory(_:)): item.state = Prefs.lowMemory ? .on : .off
+        case #selector(toggleHibernate(_:)): item.state = Prefs.hibernate ? .on : .off
         case #selector(back(_:)): return web.canGoBack
         case #selector(forward(_:)): return web.canGoForward
         default: break
@@ -684,6 +799,7 @@ func buildMenu(_ c: Controller) -> NSMenu {
         .separator(),
         item("Show Extras", #selector(Controller.toggleClean(_:)), "e", [.command, .shift], target: c),
         item("Use Less Memory", #selector(Controller.toggleLowMemory(_:)), target: c),
+        item("Hibernate When Hidden", #selector(Controller.toggleHibernate(_:)), target: c),
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
     ])
@@ -715,6 +831,64 @@ enum Test {
     static let timers = ProcessInfo.processInfo.environment["HUSH_TIMERS"] != nil
     static let trim = ProcessInfo.processInfo.environment["HUSH_TRIMTEST"] != nil
     static let memtest = ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil
+    static var firstDMPath: String?
+
+    // Made-up events through the watcher's notification rules, against a made-up READY.
+    static func rules(_ c: Controller) {
+        let w = Watcher()
+        let ready: [String: Any] = [
+            "user": ["id": "1"],
+            "guilds": [
+                ["id": "100", "name": "All Server", "default_message_notifications": 0,
+                 "channels": [["id": "101", "name": "general", "type": 0], ["id": "102", "name": "muted-chan", "type": 0]],
+                 "members": [["user": ["id": "1"], "roles": ["900"]]]],
+                ["id": "200", "name": "Mentions Server", "default_message_notifications": 1,
+                 "channels": [["id": "201", "name": "chat", "type": 0]],
+                 "members": [["user": ["id": "1"], "roles": ["901"]]]],
+                ["id": "300", "name": "Muted Server", "default_message_notifications": 0, "channels": [["id": "301", "name": "x", "type": 0]]],
+            ],
+            "private_channels": [
+                ["id": "501", "type": 1, "recipients": [["id": "2", "username": "alice", "global_name": "Alice"]]],
+                ["id": "502", "type": 3, "name": "Pals", "recipients": [["id": "2", "username": "alice"], ["id": "3", "username": "bob"]]],
+                ["id": "503", "type": 1, "recipients": [["id": "4", "username": "quiet"]]],
+            ],
+            "relationships": [["id": "66", "type": 2]],
+            "user_guild_settings": ["entries": [
+                ["guild_id": "100", "message_notifications": 3, "muted": false, "channel_overrides": [["channel_id": "102", "muted": true, "message_notifications": 3]]],
+                ["guild_id": "300", "message_notifications": 0, "muted": true],
+                ["guild_id": NSNull(), "message_notifications": 3, "channel_overrides": [["channel_id": "503", "muted": true, "message_notifications": 3]]],
+            ]],
+        ]
+        w.testReady(ready, me: "1", dnd: false)
+        let alice: [String: Any] = ["id": "2", "username": "alice", "global_name": "Alice"]
+        let cases: [(String, [String: Any], Bool)] = [
+            ("DM from Alice", ["author": alice, "channel_id": "501", "content": "hi <@1>"], true),
+            ("group DM", ["author": alice, "channel_id": "502", "content": "yo"], true),
+            ("muted DM", ["author": ["id": "4", "username": "quiet"], "channel_id": "503", "content": "x"], false),
+            ("own message", ["author": ["id": "1"], "channel_id": "501", "content": "me"], false),
+            ("blocked user", ["author": ["id": "66"], "channel_id": "501", "content": "spam"], false),
+            ("all-messages server", ["author": alice, "channel_id": "101", "guild_id": "100", "content": "hello"], true),
+            ("muted channel", ["author": alice, "channel_id": "102", "guild_id": "100", "content": "hello"], false),
+            ("mentions server, no mention", ["author": alice, "channel_id": "201", "guild_id": "200", "content": "hello"], false),
+            ("mentions server, @me", ["author": alice, "channel_id": "201", "guild_id": "200", "content": "<@1> look", "mentions": [["id": "1"]]], true),
+            ("mentions server, my role", ["author": alice, "channel_id": "201", "guild_id": "200", "content": "<@&901>", "mention_roles": ["901"]], true),
+            ("mentions server, @everyone", ["author": alice, "channel_id": "201", "guild_id": "200", "content": "@everyone", "mention_everyone": true], true),
+            ("muted server", ["author": alice, "channel_id": "301", "guild_id": "300", "content": "hi", "mentions": [["id": "1"]]], false),
+            ("join message", ["author": alice, "channel_id": "101", "guild_id": "100", "type": 7], false),
+        ]
+        var pass = 0
+        for (name, msg, want) in cases {
+            let got = w.testDecide(msg)
+            let ok = (got != nil) == want
+            if ok { pass += 1 }
+            print(ok ? "rule ok:  " : "rule FAIL:", name, got.map { "→ \($0.title) | \($0.body) | \($0.path)" } ?? "→ nothing")
+        }
+        let dndWatcher = Watcher()
+        dndWatcher.testReady(ready, me: "1", dnd: true)
+        let dndOK = dndWatcher.testDecide(cases[0].1) == nil
+        print(dndOK ? "rule ok:  " : "rule FAIL:", "Do Not Disturb silences DMs")
+        print("rules:", pass + (dndOK ? 1 : 0), "of", cases.count + 1, "passed")
+    }
     // HUSH_MEMORY='{"parkAfter":5}' overrides the memory tuning in tests.
     static let memoryOverrides: [String: Double] = {
         guard let text = ProcessInfo.processInfo.environment["HUSH_MEMORY"],
@@ -813,8 +987,19 @@ enum Test {
                       return times.join(' ');
                     """
                     c.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in print("switch ms:", (try? r.get()) ?? "failed"); next(1) }
+                case "rememberDM":
+                    c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]')?.getAttribute('href')") { r, _ in
+                        Test.firstDMPath = r as? String; print("first DM:", r != nil); next(0)
+                    }
                 case "where":
                     c.web.evaluateJavaScript("location.pathname + ' | ' + document.title") { r, _ in print("where:", r ?? "nil", "parked:", c.parkedPath ?? "-", "pending:", c.pendingPath ?? "-"); next(0) }
+                case "hibernate": c.hibernate(); next(15)
+                case "wake": c.wake(); next(10)
+                case "wakeToFirstDM":
+                    c.wake(to: Test.firstDMPath)
+                    next(10)
+                case "watcher": print("watcher:", c.watcher.summary, "ready", c.watcher.readyAt != nil); next(0)
+                case "rules": Test.rules(c); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)
                 case "relief": c.relieveMemory(); next(8)

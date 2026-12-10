@@ -33,6 +33,13 @@
   let blocked = 0;
   window.__hushBlocked = () => blocked;
   const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+  // Discord's web client describes itself in an X-Super-Properties header on its API calls. Hush keeps a copy so its
+  // hibernation watcher identifies exactly as this client does.
+  const setHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    if (String(name).toLowerCase() === 'x-super-properties') window.__hushSuperProps = value;
+    return setHeader.call(this, name, value);
+  };
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     this.__hushTracked = tracked.test(String(url));
     return open.call(this, method, url, ...rest);
