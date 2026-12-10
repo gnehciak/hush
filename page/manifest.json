@@ -3,9 +3,10 @@
  "memory": {
   "reliefAfter": 30,
   "reliefEvery": 180,
-  "reliefAboveMB": 400,
-  "reloadAfter": 180,
-  "reloadAboveMB": 550,
+  "reliefAboveMB": 300,
+  "parkAfter": 30,
+  "reloadAfter": 300,
+  "reloadAboveMB": 500,
   "reloadEvery": 1200
  }
 }

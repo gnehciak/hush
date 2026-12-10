@@ -52,8 +52,25 @@ Quit Hush first: Discord keeps the login token out of storage while a copy is ru
 
 Quitting unloads the page before exiting, because Discord only writes the login token back to localStorage as the page unloads. Quit timers are run-loop timers, not DispatchQueue: when quitting from inside a main-queue block, the nested terminate loop never drained the queue.
 
+## Memory
+
+Measured with `tools/memlab.py` (a fixed tour of 12 DMs and a server's channels, scrolling back through history), 11 Dec 2026. Discord's page is almost all JavaScript objects and page structure (WebKit Malloc about 500 MB after the tour; compiled JS code 34 MB).
+
+| After the tour | page | all Hush processes |
+| --- | --- | --- |
+| JIT on (WebKit default) | 740–810 MB | 950–1040 MB |
+| Use Less Memory (JIT off) | 380–490 MB | 540–610 MB |
+
+- **Use Less Memory** (View menu, on by default): JavaScript runs without the JIT. Costs: switching to a channel already visited takes about 235 ms instead of 150 ms; idle CPU is about 2–4% of a core instead of 1–2%. Switching restarts Hush.
+- **No spare web processes**: WebKit normally keeps a prewarmed web process (50–90 MB) and a process cache; Hush has one page, so both are off.
+- **Parking**: 30 s after the window is fully hidden or covered (no call on), Discord is moved to its Friends page and memory is cleared, freeing the open channel's messages, images and layout (75 MB with the JIT off, 200 MB with it on). Showing the window goes straight back. A notification click goes to the notification's channel instead.
+- **Fresh process**: hidden 5 min, no call, page over 500 MB, at most every 20 min: the page is unloaded (Discord writes its login token back) and a new web process starts, down to about 290 MB. A reload in the same process keeps more.
+- **Cache clearing**: in the background, after 30 s and every 3 min while the page is over 300 MB: memory cache cleared and JavaScript garbage collected.
+- Tried and dropped: WebKit's global low-memory signal (reaches Safari and Mail too, gains inconsistent), `content-visibility: hidden` and `display: none` on the page (30–40 MB at most).
+
+The numbers above live in `page/manifest.json` "memory", so a push retunes installed copies. `HUSH_MEMORY='{"parkAfter":5}'` overrides them in tests; `HUSH_LAB=jit` or `nojit` forces the JIT setting.
+
 ## Resources
 
 Measured 10 Dec 2026, signed in and idle: about 1.1–1.6% CPU and 600–650 MB in all. Hush itself is 0.1% and 22 MB, and Discord's page is about 500–550 MB. Hiding the window doesn't lower it, because the page keeps its connection open for notifications. Its idle timers are light: a few every 10–30 s.
 
-Memory (tuned by `page/manifest.json` "memory", so a push changes it): in the background (another app in front, or the window hidden or fully covered) Hush clears its memory cache and forces garbage collection after 30 s and every 3 min after that while the page is over 400 MB; this frees about 200 MB without a reload. Hidden or covered for 3 min, with no call on and the page over 550 MB, it reloads the page (a fresh page is 330–550 MB), at most once every 20 min. Calls are never interrupted. Safari's fraudulent-site lookups are off, since only Discord loads here.

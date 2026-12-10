@@ -1,0 +1,110 @@
+2026-12-10 23:13	base		fresh	592	815
+2026-12-10 23:13	base		browsed	681	872
+2026-12-10 23:13	base		relieved	671	840
+2026-12-10 23:13	base		hidden20s	669	806
+2026-12-10 23:13	base		reloaded	0	181
+2026-12-10 23:13	base		newprocess	414	600
+2026-12-10 23:17	steps		fresh	589	853
+2026-12-10 23:17	steps		browsed	775	1020
+2026-12-10 23:17	steps		hid+relief	801	982
+2026-12-10 23:17	steps		cv-hidden	772	953
+2026-12-10 23:17	steps		display-none	737	974
+2026-12-10 23:17	steps		friends-page	538	720
+2026-12-10 23:17	steps		global-signal	548	775
+2026-12-10 23:17	steps		shown-again	0	245
+2026-12-10 23:17	steps		newprocess-hidden	368	593
+2026-12-10 23:21	lean	lean	fresh	585	809
+2026-12-10 23:21	lean	lean	browsed	809	992
+2026-12-10 23:21	lean	lean	hid+relief	821	933
+2026-12-10 23:21	lean	lean	cv-hidden	798	909
+2026-12-10 23:21	lean	lean	display-none	750	860
+2026-12-10 23:21	lean	lean	friends-page	552	657
+2026-12-10 23:21	lean	lean	global-signal	495	600
+2026-12-10 23:21	lean	lean	shown-again	0	191
+2026-12-10 23:21	lean	lean	newprocess-hidden	388	560
+2026-12-10 23:25	nojit-lean	nojit,lean	fresh	426	597
+2026-12-10 23:25	nojit-lean	nojit,lean	browsed	369	538
+2026-12-10 23:25	nojit-lean	nojit,lean	hid+relief	382	484
+2026-12-10 23:25	nojit-lean	nojit,lean	cv-hidden	328	430
+2026-12-10 23:25	nojit-lean	nojit,lean	display-none	324	427
+2026-12-10 23:25	nojit-lean	nojit,lean	friends-page	321	420
+2026-12-10 23:25	nojit-lean	nojit,lean	global-signal	391	547
+2026-12-10 23:25	nojit-lean	nojit,lean	shown-again	0	138
+2026-12-10 23:25	nojit-lean	nojit,lean	newprocess-hidden	323	492
+2026-12-10 23:29	jit		fresh	575	1017
+2026-12-10 23:29	jit		browsed	738	1043
+2026-12-10 23:29	jit		hid+relief	763	998
+2026-12-10 23:29	jit		cv-hidden	734	969
+2026-12-10 23:29	jit		display-none	740	1032
+2026-12-10 23:29	jit		friends-page	596	885
+2026-12-10 23:29	jit		global-signal	614	899
+2026-12-10 23:29	jit		shown-again	0	294
+2026-12-10 23:29	jit		newprocess-hidden	379	658
+2026-12-10 23:33	nojit	nojit	fresh	438	611
+2026-12-10 23:33	nojit	nojit	browsed	381	551
+2026-12-10 23:33	nojit	nojit	hid+relief	380	483
+2026-12-10 23:33	nojit	nojit	cv-hidden	340	443
+2026-12-10 23:33	nojit	nojit	display-none	343	447
+2026-12-10 23:33	nojit	nojit	friends-page	317	418
+2026-12-10 23:33	nojit	nojit	global-signal	405	509
+2026-12-10 23:33	nojit	nojit	shown-again	0	138
+2026-12-10 23:33	nojit	nojit	newprocess-hidden	304	461
+2026-12-10 23:37	nojit2	nojit	fresh	425	593
+2026-12-10 23:37	nojit2	nojit	browsed	384	554
+2026-12-10 23:37	nojit2	nojit	hid+relief	390	558
+2026-12-10 23:37	nojit2	nojit	cv-hidden	333	436
+2026-12-10 23:37	nojit2	nojit	display-none	345	449
+2026-12-10 23:37	nojit2	nojit	friends-page	338	440
+2026-12-10 23:37	nojit2	nojit	global-signal	403	502
+2026-12-10 23:37	nojit2	nojit	shown-again	0	136
+2026-12-10 23:37	nojit2	nojit	newprocess-hidden	283	443
+2026-12-10 23:41	noglobal	nojit,noglobal	fresh	412	580
+2026-12-10 23:41	noglobal	nojit,noglobal	browsed	381	483
+2026-12-10 23:41	noglobal	nojit,noglobal	hid+relief	380	482
+2026-12-10 23:41	noglobal	nojit,noglobal	cv-hidden	313	418
+2026-12-10 23:41	noglobal	nojit,noglobal	display-none	308	413
+2026-12-10 23:41	noglobal	nojit,noglobal	friends-page	305	407
+2026-12-10 23:41	noglobal	nojit,noglobal	global-signal	405	592
+2026-12-10 23:41	noglobal	nojit,noglobal	shown-again	0	151
+2026-12-10 23:41	noglobal	nojit,noglobal	newprocess-hidden	280	444
+2026-12-10 23:44	showtest		fresh	508	604
+2026-12-10 23:44	showtest		hide	509	605
+2026-12-10 23:44	showtest		wait20	536	691
+2026-12-10 23:44	showtest		show	536	637
+2026-12-10 23:44	showtest		wait10	536	629
+2026-12-10 23:44	showtest		wait10	533	627
+2026-12-10 23:44	showtest		hide	528	621
+2026-12-10 23:44	showtest		park	529	627
+2026-12-10 23:44	showtest		wait10	536	683
+2026-12-10 23:44	showtest		show	524	620
+2026-12-10 23:44	showtest		unpark	524	620
+2026-12-10 23:44	showtest		wait10	546	703
+2026-12-10 23:44	showtest		wait10	537	691
+2026-12-10 23:50	jit		fresh	600	834
+2026-12-10 23:50	jit		switch	895	1161
+2026-12-10 23:50	jit		switch	726	863
+2026-12-10 23:50	jit		wait60	721	965
+2026-12-10 23:50	jit		tour	813	953
+2026-12-10 23:50	jit		wait60	761	883
+2026-12-10 23:50	jit		hide	761	883
+2026-12-10 23:50	jit		wait60	766	939
+2026-12-10 23:55	nojit	nojit,lean	fresh	426	593
+2026-12-10 23:55	nojit	nojit,lean	switch	547	753
+2026-12-10 23:55	nojit	nojit,lean	switch	491	612
+2026-12-10 23:55	nojit	nojit,lean	wait60	546	716
+2026-12-10 23:55	nojit	nojit,lean	tour	490	612
+2026-12-10 23:55	nojit	nojit,lean	wait60	456	562
+2026-12-10 23:55	nojit	nojit,lean	hide	463	569
+2026-12-10 23:55	nojit	nojit,lean	wait60	456	614
+2026-12-11 00:00	auto		fresh	422	591
+2026-12-11 00:00	auto		tour	515	655
+2026-12-11 00:00	auto		where	515	651
+2026-12-11 00:00	auto		hide	515	651
+2026-12-11 00:00	auto		wait35	440	566
+2026-12-11 00:00	auto		where	440	566
+2026-12-11 00:00	auto		wait35	291	409
+2026-12-11 00:00	auto		wait30	371	625
+2026-12-11 00:00	auto		where	389	645
+2026-12-11 00:00	auto		show	338	468
+2026-12-11 00:00	auto		wait5	307	487
+2026-12-11 00:00	auto		where	198	378

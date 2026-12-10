@@ -1,6 +1,7 @@
 import Cocoa
 import WebKit
 import UserNotifications
+import notify
 
 // Hush: Discord's own web app in a plain native window, with the upsells hidden.
 // You sign in to discord.com as normal, so this is not a third-party API client.
@@ -25,6 +26,12 @@ enum Prefs {
     static var clean: Bool {
         get { UserDefaults.standard.object(forKey: "clean") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "clean") }
+    }
+    // Use Less Memory: JavaScript without the JIT (about 300 MB less after an hour of use; channels open ~0.1 s
+    // slower and idle CPU is about 2–4% instead of 1–2%). Takes effect at launch.
+    static var lowMemory: Bool {
+        get { UserDefaults.standard.object(forKey: "lowMemory") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "lowMemory") }
     }
     static var zoom: Double {
         get { UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1 }
@@ -56,6 +63,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     override init() {
         let config = WKWebViewConfiguration()
+        if let pool = Lab.processPool() { config.processPool = pool }
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
@@ -233,16 +241,20 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     enum Memory {
         static let defaults: [String: Double] = [
-            "reliefAfter": 30, "reliefEvery": 180, "reliefAboveMB": 400,
-            "reloadAfter": 180, "reloadAboveMB": 550, "reloadEvery": 1200,
+            "reliefAfter": 30, "reliefEvery": 180, "reliefAboveMB": 300,
+            "parkAfter": 30,
+            "reloadAfter": 300, "reloadAboveMB": 500, "reloadEvery": 1200,
         ]
     }
-    func memory(_ key: String) -> Double { pages.current.memory[key] ?? Memory.defaults[key]! }
+    func memory(_ key: String) -> Double {
+        if let override = Test.memoryOverrides[key] { return override }
+        return pages.current.memory[key] ?? Memory.defaults[key]!
+    }
     static var trimLimitOverride: Double?
     static var trimAfterOverride: TimeInterval?
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if window.occlusionState.contains(.visible) { hiddenSince = nil }
+        if window.occlusionState.contains(.visible) { hiddenSince = nil; unpark() }
         else if hiddenSince == nil { hiddenSince = Date() }
         backgroundChanged()
     }
@@ -266,6 +278,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func backgroundTick() {
+        if let hidden = hiddenSince, Date().timeIntervalSince(hidden) >= memory("parkAfter") { park() }
         let since = [hiddenSince, inactiveSince].compactMap { $0 }.min()
         if let since, Date().timeIntervalSince(since) >= memory("reliefAfter"),
            Date().timeIntervalSince(lastRelief) >= memory("reliefEvery"),
@@ -286,13 +299,50 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // Only this app's page. (WebKit's global low-memory signal frees about 130 MB more, but reaches Safari, Mail
     // and every other WebKit app, so it isn't used.)
-    func relieveMemory() {
+    func relieveMemory(global: Bool = false) {
         lastRelief = Date()
+        if global { notify_post("org.WebKit.lowMemory"); return }
         WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {}
         let pool = web.configuration.processPool
         let gc = NSSelectorFromString("_garbageCollectJavaScriptObjectsForTesting")
         if pool.responds(to: gc) { pool.perform(gc) }
     }
+
+    // Parking: while hidden, Discord is moved to its light Friends page so the open channel's messages, images and
+    // layout can be freed (about 200 MB); showing the window goes back to where you were.
+    var parkedPath: String?
+    var pendingPath: String?   // where to go back to after a fresh process, once the window is shown
+
+    func park() {
+        guard parkedPath == nil, pendingPath == nil, !inCall, let url = web.url, isDiscord(url) else { return }
+        let path = url.path
+        guard path.hasPrefix("/channels/"), path != "/channels/@me" else { relieveMemory(); return }
+        parkedPath = path
+        web.evaluateJavaScript("window.__hushGo && window.__hushGo('/channels/@me')") { _, _ in
+            self.after(3) { self.relieveMemory() }
+        }
+    }
+
+    func unpark() {
+        guard let path = parkedPath ?? pendingPath else { return }
+        parkedPath = nil
+        pendingPath = nil
+        web.evaluateJavaScript("window.__hushGo && window.__hushGo(\(jsString(path)))")
+    }
+
+    // A new web process starts from Discord's baseline; a reload in the same process keeps some of what grew.
+    // The page is unloaded first so Discord writes its login token back.
+    func freshProcess() {
+        let path = web.url.flatMap { isDiscord($0) ? $0 : nil } ?? home
+        loadingFresh = true
+        web.loadHTMLString("", baseURL: nil)
+        after(0.6) {
+            let kill = NSSelectorFromString("_killWebContentProcessAndResetState")
+            if self.web.responds(to: kill) { self.web.perform(kill) }
+            self.web.load(URLRequest(url: path))
+        }
+    }
+    var loadingFresh = false
 
     func trimIfNeeded() {
         guard let since = hiddenSince,
@@ -300,9 +350,13 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
               Date().timeIntervalSince(lastReload) >= (Self.trimAfterOverride.map { _ in 0 } ?? memory("reloadEvery")),
               !inCall, let mb = pageMemoryMB(), mb > (Self.trimLimitOverride ?? memory("reloadAboveMB")) else { return }
         lastReload = Date()
-        NSLog("Hush: page at %.0f MB, reloading", mb)
-        if Test.trim { print("trim: reloading at", Int(mb), "MB") }
-        web.reload()
+        NSLog("Hush: page at %.0f MB, starting a fresh web process", mb)
+        if Test.active { print("trim: fresh process at", Int(mb), "MB") }
+        // The fresh page opens where Discord was parked; showing the window goes back to the channel from there.
+        let back = parkedPath
+        parkedPath = nil
+        freshProcess()
+        if let back { pendingPath = back }
     }
 
     func show() {
@@ -365,6 +419,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                                 withCompletionHandler done: @escaping () -> Void) {
         if let id = response.notification.request.content.userInfo["id"] as? Int {
             DispatchQueue.main.async {
+                self.parkedPath = nil   // the notification's channel wins over the one Discord was parked away from
+                self.pendingPath = nil
                 self.show()
                 self.web.evaluateJavaScript("window.__hushClick && window.__hushClick(\(id))")
             }
@@ -405,6 +461,9 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if Test.active { print("WEB PROCESS ENDED", loadingFresh ? "(fresh start)" : "") }
+        guard !loadingFresh else { return }
+        NSLog("Hush: web process ended, reloading")
         webView.reload()
     }
 
@@ -509,6 +568,14 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         placeButtons()
     }
 
+    // Restarts Hush, as the JIT can only be switched when the web process starts.
+    @objc func toggleLowMemory(_ sender: NSMenuItem) {
+        Prefs.lowMemory.toggle()
+        relaunching = true
+        updater.relaunchForeground = true
+        NSApp.terminate(nil)
+    }
+
     @objc func toggleClean(_ sender: NSMenuItem) {
         Prefs.clean.toggle()
         applyClean()
@@ -520,6 +587,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if unloading { unloaded?(); return }
+        if loadingFresh, isDiscord(webView.url) { loadingFresh = false }
         applyClean()
         Test.loaded(self)
     }
@@ -527,6 +595,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(toggleClean(_:)): item.state = Prefs.clean ? .off : .on
+        case #selector(toggleLowMemory(_:)): item.state = Prefs.lowMemory ? .on : .off
         case #selector(back(_:)): return web.canGoBack
         case #selector(forward(_:)): return web.canGoForward
         default: break
@@ -554,7 +623,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if controller.unloading { return .terminateNow }
         let c = controller!
         c.unloadPage {
-            if c.updater.hasUpdate, c.updater.install(), c.relaunching { c.updater.relaunchAfterExit() }
+            if c.updater.hasUpdate { _ = c.updater.install() }
+            if c.relaunching { c.updater.relaunchAfterExit() }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -613,6 +683,7 @@ func buildMenu(_ c: Controller) -> NSMenu {
         item("Zoom Out", #selector(Controller.zoomOut(_:)), "-", target: c),
         .separator(),
         item("Show Extras", #selector(Controller.toggleClean(_:)), "e", [.command, .shift], target: c),
+        item("Use Less Memory", #selector(Controller.toggleLowMemory(_:)), target: c),
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
     ])
@@ -643,7 +714,14 @@ enum Test {
     static let dump = ProcessInfo.processInfo.environment["HUSH_DUMP"]
     static let timers = ProcessInfo.processInfo.environment["HUSH_TIMERS"] != nil
     static let trim = ProcessInfo.processInfo.environment["HUSH_TRIMTEST"] != nil
-    static var active: Bool { snapshot != nil || dump != nil || trim }
+    static let memtest = ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil
+    // HUSH_MEMORY='{"parkAfter":5}' overrides the memory tuning in tests.
+    static let memoryOverrides: [String: Double] = {
+        guard let text = ProcessInfo.processInfo.environment["HUSH_MEMORY"],
+              let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return [:] }
+        return obj.compactMapValues { ($0 as? NSNumber)?.doubleValue }
+    }()
+    static var active: Bool { snapshot != nil || dump != nil || trim || memtest }
     static var done = false
 
     static func loaded(_ c: Controller) {
@@ -655,11 +733,19 @@ enum Test {
                 }
             }
             }
-        // HUSH_EVAL="js": prints the value of an expression 8 s after load, then quits.
+        // HUSH_EVAL="js": prints the value of an expression (awaited if it is a promise) 8 s after load, then quits.
         if let js = ProcessInfo.processInfo.environment["HUSH_EVAL"], !done {
             done = true
+            c.window.orderFrontRegardless()   // hidden pages pause animation frames, and Discord's layers wait on them
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                c.web.evaluateJavaScript(js) { r, e in print("eval:", r ?? e ?? "nil"); NSApp.terminate(nil) }
+                // callAsyncJavaScript waits for a promise, so async expressions work too.
+                c.web.callAsyncJavaScript("return await (\(js));", arguments: [:], in: nil, in: .page) { result in
+                    switch result {
+                    case .success(let v): print("eval:", v)
+                    case .failure(let e): print("eval error:", e)
+                    }
+                    NSApp.terminate(nil)
+                }
             }
             return
         }
@@ -674,23 +760,74 @@ enum Test {
             }
             return
         }
-        // HUSH_MEMTEST=1: opens 15 DMs in turn to grow the page, then reports memory before and after relieveMemory().
-        if ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil, !done {
+        // HUSH_MEMTEST="tour,hide,wait30,relief,park,show,..." runs the steps in order, printing
+        // "MEM-PHASE <step> <page pid>" after each for tools/memlab.py to measure. Steps:
+        //   tour (12 DMs and a server's channels, scrolling back), hide, show, relief, global (WebKit low-memory signal),
+        //   park / unpark (Hush's own hidden-state handling), newprocess, reload, waitN (N seconds)
+        if Test.memtest, !done {
             done = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                c.web.evaluateJavaScript("""
-                  (async () => { const links = [...document.querySelectorAll('nav[aria-label="Private channels"] a[href^="/channels/@me/"]')].slice(0, 15);
-                    for (const a of links) { a.click(); await new Promise(r => setTimeout(r, 1500)); } return links.length; })()
-                """) { _, _ in }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
-                    print("after browsing:", Int(c.pageMemoryMB() ?? -1), "MB")
-                    c.relieveMemory()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                        print("after cache clear + GC:", Int(c.pageMemoryMB() ?? -1), "MB")
-                        NSApp.terminate(nil)
-                    }
+            c.window.orderFrontRegardless()
+            let steps = (ProcessInfo.processInfo.environment["HUSH_MEMTEST"] ?? "").split(separator: ",").map(String.init)
+            let phase = { (name: String) in
+                let pid = (c.web.value(forKey: "_webProcessIdentifier") as? NSNumber)?.intValue ?? 0
+                print("MEM-PHASE", name, pid)
+            }
+            let tour = """
+              const wait = ms => new Promise(r => setTimeout(r, ms));
+              const scrollBack = async () => { for (let i = 0; i < 4; i++) { const s = document.querySelector('[class*="messagesWrapper"] [class*="scroller"]'); if (s) s.scrollTop = 0; await wait(900); } };
+              const dms = [...document.querySelectorAll('nav[aria-label="Private channels"] a[href^="/channels/@me/"]')].slice(0, 12);
+              for (const a of dms) { a.click(); await wait(1200); await scrollBack(); }
+              document.querySelector('[aria-label="Servers"] [data-list-item-id^="guildsnav___"]:not([class*="folderButton"])')?.click();
+              await wait(2500);
+              const chans = [...document.querySelectorAll('ul[aria-label="Channels"] a[href^="/channels/"]')].slice(0, 6);
+              for (const a of chans) { a.click(); await wait(1200); await scrollBack(); }
+              return dms.length + chans.length;
+            """
+            let t0 = Date()
+            c.web.callAsyncJavaScript("for (let i = 0; i < 600 && !document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]'); i++) await new Promise(r => setTimeout(r, 50)); return 1;", arguments: [:], in: nil, in: .page) { _ in
+                print("load: DM list ready", String(format: "%.1f", Date().timeIntervalSince(t0)), "s after page load")
+            }
+            func run(_ i: Int) {
+                guard i < steps.count else { NSApp.terminate(nil); return }
+                let step = steps[i]
+                let next = { (delay: Double) in DispatchQueue.main.asyncAfter(deadline: .now() + delay) { phase(step); run(i + 1) } }
+                switch step {
+                case "tour":
+                    c.web.callAsyncJavaScript(tour, arguments: [:], in: nil, in: .page) { r in print("tour:", (try? r.get()) ?? "failed"); next(5) }
+                case "switch":
+                    // Time from clicking a DM to its messages being on screen, for 8 DMs (each visited before, as in real use).
+                    let js = """
+                      const wait = ms => new Promise(r => setTimeout(r, ms));
+                      const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+                      const links = [...document.querySelectorAll('nav[aria-label="Private channels"] a[href^="/channels/@me/"]')].slice(0, 8);
+                      const times = [];
+                      for (const a of links) {
+                        const id = a.getAttribute('href').split('/').pop();
+                        const t = performance.now();
+                        a.click();
+                        for (let i = 0; i < 400 && !document.querySelector('li[id^="chat-messages-' + id + '-"]'); i++) await new Promise(r => setTimeout(r, 5));
+                        await frame(); await frame();
+                        times.push(Math.round(performance.now() - t));
+                        await wait(700);
+                      }
+                      return times.join(' ');
+                    """
+                    c.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in print("switch ms:", (try? r.get()) ?? "failed"); next(1) }
+                case "where":
+                    c.web.evaluateJavaScript("location.pathname + ' | ' + document.title") { r, _ in print("where:", r ?? "nil", "parked:", c.parkedPath ?? "-", "pending:", c.pendingPath ?? "-"); next(0) }
+                case "hide": c.window.orderOut(nil); next(3)
+                case "show": c.window.orderFrontRegardless(); next(3)
+                case "relief": c.relieveMemory(); next(8)
+                case "global": c.relieveMemory(global: true); next(8)
+                case "park": c.park(); next(8)
+                case "unpark": c.unpark(); next(5)
+                case "reload": c.web.reload(); next(15)
+                case "newprocess": c.freshProcess(); next(20)
+                case let w where w.hasPrefix("wait"): next(Double(w.dropFirst(4)) ?? 10)
+                default: print("unknown step", step); next(0)
                 }
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { phase("fresh"); run(0) }
             return
         }
         // HUSH_TRIMTEST=1: pretends the window has been hidden long enough and the limit is low.
@@ -809,3 +946,29 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()
+
+// MARK: WebKit process options
+// JIT on or off (Use Less Memory), and no spare web processes or back/forward page cache.
+
+enum Lab {
+    static let flags = Set((ProcessInfo.processInfo.environment["HUSH_LAB"] ?? "").split(separator: ",").map(String.init))
+
+    // Tests can force either way with HUSH_LAB=jit or nojit; otherwise the Use Less Memory setting decides.
+    // WebKit's spare (prewarmed and cached) web processes are always off: Hush only ever has one page.
+    static func processPool(jit: Bool = flags.contains("jit") || (!flags.contains("nojit") && !Prefs.lowMemory),
+                            lean: Bool = true) -> WKProcessPool? {
+        guard !jit || lean, let cls = NSClassFromString("_WKProcessPoolConfiguration") as? NSObject.Type else { return nil }
+        let cfg = cls.init()
+        if !jit { cfg.setValue(false, forKey: "JITEnabled") }
+        if lean {
+            cfg.setValue(false, forKey: "prewarmsProcessesAutomatically")
+            cfg.setValue(false, forKey: "usesWebProcessCache")
+            cfg.setValue(false, forKey: "pageCacheEnabled")
+        }
+        let initSel = NSSelectorFromString("_initWithConfiguration:")
+        guard let raw = (WKProcessPool.self as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue(),
+              raw.responds(to: initSel),
+              let pool = raw.perform(initSel, with: cfg)?.takeRetainedValue() as? WKProcessPool else { return nil }
+        return pool
+    }
+}

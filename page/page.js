@@ -80,6 +80,13 @@
     }
   }, 3000);
 
+  // Navigation inside Discord without a page load, for parking while hidden.
+  window.__hushGo = path => {
+    if (location.pathname === path) return;
+    history.pushState(history.state, '', path);
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  };
+
   window.__hushTeardown = () => {
     ac.abort();
     observer.disconnect();
