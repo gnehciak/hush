@@ -353,8 +353,12 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     var hibernateToken: ((String) -> Void)?
     var hibernateBadge = 0
 
+    var hibernateFailedAt = Date.distantPast
+
     func hibernate() {
-        guard !hibernating, !unloading, !inCall, let url = web.url, isDiscord(url) else { return }
+        // Only from a signed-in Discord page, and not again for 30 minutes after an attempt found no token.
+        guard !hibernating, !unloading, !inCall, let url = web.url, isDiscord(url), url.path.hasPrefix("/channels/"),
+              Date().timeIntervalSince(hibernateFailedAt) > 1800 else { return }
         hibernating = true
         let back = parkedPath ?? pendingPath ?? (url.path.hasPrefix("/channels/") ? url.path : nil)
         parkedPath = nil
@@ -373,7 +377,13 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                     done = true
                     self.hibernateToken = nil
                     let token = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed) as? String) ?? raw
-                    guard token.count > 20 else { NSLog("Hush: no token to hibernate with"); self.wake(); return }
+                    guard token.count > 20 else {
+                        NSLog("Hush: no token to hibernate with")
+                        if Test.active { print("hibernate: no token") }
+                        self.hibernateFailedAt = Date()
+                        self.wake()
+                        return
+                    }
                     self.web.loadHTMLString("", baseURL: nil)
                     self.after(0.5) {
                         guard self.hibernating else { return }
@@ -696,10 +706,11 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // MARK: Menu actions
 
-    @objc func reload(_ sender: Any?) { web.reload() }
-    @objc func goHome(_ sender: Any?) { web.load(URLRequest(url: home)) }
-    @objc func back(_ sender: Any?) { web.goBack() }
-    @objc func forward(_ sender: Any?) { web.goForward() }
+    // Page commands wake a hibernating Discord first.
+    @objc func reload(_ sender: Any?) { if hibernating { wake() } else { web.reload() } }
+    @objc func goHome(_ sender: Any?) { if hibernating { wake(to: "/channels/@me") } else { web.load(URLRequest(url: home)) } }
+    @objc func back(_ sender: Any?) { if hibernating { wake() } else { web.goBack() } }
+    @objc func forward(_ sender: Any?) { if hibernating { wake() } else { web.goForward() } }
     @objc func zoomIn(_ sender: Any?) { setZoom(web.pageZoom + 0.1) }
     @objc func zoomOut(_ sender: Any?) { setZoom(web.pageZoom - 0.1) }
     @objc func actualSize(_ sender: Any?) { setZoom(1) }
@@ -759,6 +770,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func applyClean() {
+        guard !hibernating else { return }   // applied when Discord loads again
         web.evaluateJavaScript("window.__hushClean && window.__hushClean(\(Prefs.clean))")
     }
 

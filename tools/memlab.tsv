@@ -327,3 +327,9 @@
 2026-12-11 02:03	noaccel2	noaccel	tour	579	674
 2026-12-11 02:03	noaccel2	noaccel	wait30	525	611
 2026-12-11 02:03	noaccel2	noaccel	relief	375	459
+2026-12-11 02:04	regress2		fresh	411	487
+2026-12-11 02:04	regress2		hide	241	316
+2026-12-11 02:04	regress2		hibernate	0	25
+2026-12-11 02:04	regress2		wait10	0	23
+2026-12-11 02:04	regress2		wake	277	347
+2026-12-11 02:04	regress2		where	214	289
