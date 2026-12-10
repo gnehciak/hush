@@ -1,4 +1,4 @@
-/* Hidden parts of Discord. Selectors use hrefs, aria labels and class-name prefixes, since the hash after "_" changes. */
+/* Hidden parts of Discord. Selectors use hrefs, aria labels and class-name prefixes (the hash after "_" changes between Discord builds). */
 
 /* Upsells */
 li:has(a[href="/store"]), li:has(a[href="/shop"]), li:has(a[href^="/quest-home"]),

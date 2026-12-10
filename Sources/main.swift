@@ -633,6 +633,17 @@ enum Test {
                 }
             }
             }
+        // HUSH_UPDATETEST=1 (with HUSH_UPDATE_ANYWHERE=1): checks GitHub, installs what it finds over this copy, quits.
+        if ProcessInfo.processInfo.environment["HUSH_UPDATETEST"] != nil, !done {
+            done = true
+            print("running", appVersion)
+            c.updater.check { msg in
+                print("check:", msg, "staged:", c.updater.stagedVersion ?? "none")
+                print("install:", c.updater.install(), "now on disk:", Updater.version(of: Bundle.main.bundleURL) ?? "?")
+                NSApp.terminate(nil)
+            }
+            return
+        }
         // HUSH_MEMTEST=1: opens 15 DMs in turn to grow the page, then reports memory before and after relieveMemory().
         if ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil, !done {
             done = true
