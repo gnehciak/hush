@@ -16,13 +16,13 @@ fi
 git rev-parse "v$NEW" >/dev/null 2>&1 && { echo "v$NEW already exists."; exit 1; }
 
 echo "$NEW" > VERSION
-git commit -qm "Release v$NEW" VERSION
+git diff --quiet VERSION || git commit -qm "Release v$NEW" VERSION
 UNIVERSAL=1 ./build.sh
 rm -f build/Hush.zip
 ditto -c -k --keepParent build/Hush.app build/Hush.zip
 
-LAST="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
-NOTES="$(git log --format='- %s' ${LAST:+$LAST..}HEAD^ | grep -v '^- Release v' || true)"
+LAST="$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)"
+NOTES="$(git log --format='- %s' ${LAST:+$LAST..}HEAD | grep -v '^- Release v' || true)"
 git tag "v$NEW"
 git push -q origin main "v$NEW"
 gh release create "v$NEW" build/Hush.zip --title "Hush $NEW" --notes "${NOTES:-Hush $NEW}"
