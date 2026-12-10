@@ -1,3 +1,4 @@
 build/
 .signing/
 .DS_Store
+tools/memlab.tsv
