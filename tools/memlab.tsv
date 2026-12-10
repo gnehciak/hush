@@ -289,3 +289,41 @@
 2026-12-11 01:40	regress		clickFirstDM	411	571
 2026-12-11 01:40	regress		where	410	570
 2026-12-11 01:40	regress		dbltest	347	513
+2026-12-11 01:43	noblock		fresh	408	575
+2026-12-11 01:43	noblock		tour	417	537
+2026-12-11 01:43	noblock		wait20	410	572
+2026-12-11 01:45	block		fresh	407	574
+2026-12-11 01:45	block		tour	412	536
+2026-12-11 01:45	block		wait20	412	571
+2026-12-11 01:48	noaccel	noaccel	fresh	386	539
+2026-12-11 01:48	noaccel	noaccel	switch	417	574
+2026-12-11 01:48	noaccel	noaccel	switch	421	578
+2026-12-11 01:48	noaccel	noaccel	tour	592	687
+2026-12-11 01:48	noaccel	noaccel	wait20	431	521
+2026-12-11 01:49	accel		fresh	367	535
+2026-12-11 01:49	accel		scroll	527	728
+2026-12-11 01:49	accel		scroll	435	614
+2026-12-11 01:50	noaccel	noaccel	fresh	416	569
+2026-12-11 01:50	noaccel	noaccel	scroll	586	676
+2026-12-11 01:50	noaccel	noaccel	scroll	330	416
+2026-12-11 01:52	default		fresh	430	588
+2026-12-11 01:52	default		switch	455	619
+2026-12-11 01:52	default		tour	604	704
+2026-12-11 01:52	default		wait20	576	672
+2026-12-11 01:52	default		scroll	390	491
+2026-12-11 01:55	accel1	accel	fresh	408	579
+2026-12-11 01:55	accel1	accel	tour	426	547
+2026-12-11 01:55	accel1	accel	wait30	380	482
+2026-12-11 01:55	accel1	accel	relief	389	546
+2026-12-11 01:58	noaccel1	noaccel	fresh	390	543
+2026-12-11 01:58	noaccel1	noaccel	tour	565	657
+2026-12-11 01:58	noaccel1	noaccel	wait30	517	604
+2026-12-11 01:58	noaccel1	noaccel	relief	368	455
+2026-12-11 02:00	accel2	accel	fresh	397	566
+2026-12-11 02:00	accel2	accel	tour	420	537
+2026-12-11 02:00	accel2	accel	wait30	377	478
+2026-12-11 02:00	accel2	accel	relief	386	545
+2026-12-11 02:03	noaccel2	noaccel	fresh	389	541
+2026-12-11 02:03	noaccel2	noaccel	tour	579	674
+2026-12-11 02:03	noaccel2	noaccel	wait30	525	611
+2026-12-11 02:03	noaccel2	noaccel	relief	375	459

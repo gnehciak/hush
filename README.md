@@ -62,6 +62,7 @@ Measured with `tools/memlab.py` (a fixed tour of 12 DMs and a server's channels,
 | Use Less Memory (JIT off) | 380–490 MB | 540–610 MB |
 
 - **Use Less Memory** (View menu, on by default): JavaScript runs without the JIT. Costs: switching to a channel already visited takes about 235 ms instead of 150 ms; idle CPU is about 2–4% of a core instead of 1–2%. Switching restarts Hush.
+- **Software drawing** (part of Use Less Memory): WebKit's accelerated drawing and canvas drawing are off, so the GPU process stays at about 12 MB instead of 80–120 MB. `HUSH_MEMTEST=scroll` (120 frames scrolling a busy channel): average frame 20.5 ms either way, 90th percentile 25 ms vs 20–22 ms; same CPU. Repeated tour runs after settling: 455–459 MB total vs 545–546 MB with accelerated drawing (about 90 MB less), tour CPU 39–40 s vs 38 s.
 - **No spare web processes**: WebKit normally keeps a prewarmed web process (50–90 MB) and a process cache; Hush has one page, so both are off.
 - **Parking**: 30 s after the window is fully hidden or covered (no call on), Discord is moved to its Friends page and memory is cleared, freeing the open channel's messages, images and layout (75 MB with the JIT off, 200 MB with it on). Showing the window goes straight back. A notification click goes to the notification's channel instead.
 - **Fresh process**: hidden 5 min, no call, page over 500 MB, at most every 20 min: the page is unloaded (Discord writes its login token back) and a new web process starts, down to about 290 MB. A reload in the same process keeps more.

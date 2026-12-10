@@ -83,6 +83,12 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.isFraudulentWebsiteWarningEnabled = false
+        // Use Less Memory also draws the page on the CPU instead of in WebKit's GPU process: the GPU process stays
+        // at about 12 MB instead of 80–120 MB; scrolling measured the same on average (90th percentile 25 ms vs 20–22 ms).
+        if Lab.flags.contains("noaccel") || (Prefs.lowMemory && !Lab.flags.contains("accel")) {
+            setPrivateBool(config.preferences, "_setAcceleratedDrawingEnabled:", false)
+            setPrivateBool(config.preferences, "_setCanvasUsesAcceleratedDrawing:", false)
+        }
         if Lab.flags.contains("throttle") {
             for sel in ["_setHiddenPageDOMTimerThrottlingEnabled:", "_setHiddenPageDOMTimerThrottlingAutoIncreases:",
                         "_setPageVisibilityBasedProcessSuppressionEnabled:"] {
@@ -1161,6 +1167,28 @@ enum Test {
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
                     next(10)
                 case "drop": c.watcher.testDrop(); next(15)
+                case "scroll":
+                    // Scrolls a busy channel up 150 px a frame for 120 frames; reports frame times.
+                    let js = """
+                      const wait = ms => new Promise(r => setTimeout(r, ms));
+                      document.querySelector('[aria-label="Servers"] [data-list-item-id^="guildsnav___"]:not([class*="folderButton"])')?.click();
+                      await wait(2500);
+                      const chans = [...document.querySelectorAll('ul[aria-label="Channels"] a[href^="/channels/"]')];
+                      chans[Math.min(2, chans.length - 1)]?.click();
+                      await wait(2500);
+                      const s = document.querySelector('[class*="messagesWrapper"] [class*="scroller"]');
+                      if (!s) return 'no scroller';
+                      const times = []; let last = performance.now();
+                      for (let i = 0; i < 120; i++) {
+                        s.scrollTop -= 150;
+                        await new Promise(r => requestAnimationFrame(() => r()));
+                        const now = performance.now(); times.push(now - last); last = now;
+                      }
+                      times.sort((a, b) => a - b);
+                      const avg = times.reduce((a, b) => a + b, 0) / times.length;
+                      return 'avg ' + avg.toFixed(1) + ' ms, p90 ' + times[Math.floor(times.length * 0.9)].toFixed(1) + ' ms, worst ' + times[times.length - 1].toFixed(1) + ' ms';
+                    """
+                    c.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in print("scroll:", (try? r.get()) ?? "failed"); next(1) }
                 case "dbltest": Test.doubleClickTest(c) { next(1) }
                 case "watchprocs":
                     let pool = c.web.configuration.processPool

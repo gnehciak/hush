@@ -52,11 +52,11 @@ def family(app_pid):
     return out
 
 env = dict(os.environ, HUSH_MEMTEST=steps, HUSH_LAB=lab)
-proc = subprocess.Popen([APP, "-devPageDir", ""], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+proc = subprocess.Popen([APP, "-devPageDir", os.environ.get("HUSH_DEVPAGE", "")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 results = []
 print(f"== {label} (HUSH_LAB={lab or '-'})")
 for line in proc.stdout:
-    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:", "hibernated:", "watcher:", "notify:", "rule", "first DM:", "watcher log:", "procs t=", "dbl:")): print("  ", line.strip())
+    if line.startswith(("tour:", "WEB PROCESS", "shown:", "load:", "unknown", "switch ms:", "where:", "trim:", "hibernated:", "watcher:", "notify:", "rule", "first DM:", "watcher log:", "procs t=", "dbl:", "scroll:")): print("  ", line.strip())
     m = re.match(r"MEM-PHASE (\S+) (\d+)", line)
     if not m: continue
     name, page_pid = m.group(1), int(m.group(2))
