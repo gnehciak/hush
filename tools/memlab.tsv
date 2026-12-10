@@ -335,3 +335,16 @@
 2026-12-11 02:04	regress2		where	214	289
 2026-12-11 02:07	rules		fresh	240	316
 2026-12-11 02:07	rules		rules	126	202
+2026-12-11 02:08	rules		fresh	243	317
+2026-12-11 02:08	rules		rules	132	206
+2026-12-11 02:10	regress3		fresh	397	473
+2026-12-11 02:10	regress3		rememberDM	397	473
+2026-12-11 02:10	regress3		hide	397	474
+2026-12-11 02:10	regress3		wait35	281	355
+2026-12-11 02:10	regress3		where	226	277
+2026-12-11 02:10	regress3		hibernate	0	24
+2026-12-11 02:10	regress3		drop	0	29
+2026-12-11 02:10	regress3		wait10	0	88
+2026-12-11 02:10	regress3		clickFirstDM	512	604
+2026-12-11 02:10	regress3		where	510	598
+2026-12-11 02:10	regress3		dbltest	292	384
