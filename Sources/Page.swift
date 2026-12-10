@@ -33,7 +33,8 @@ struct PageFiles: Equatable {
     var time: Double     // commit time of the page folder, seconds since 1970
     var origin: String
 
-    var scriptsKey: String { start + "\u{0}" + page + "\u{0}" + block }
+    // start.js and block.json only take effect on a page load; page.js can be run again in an open page.
+    var loadKey: String { start + "\u{0}" + block }
 }
 
 final class PageStore {

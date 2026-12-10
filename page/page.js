@@ -1,18 +1,25 @@
 // Runs when the page has loaded. Hush appends a call to __hushSetCSS with clean.css.
+// It can run again in the same page (Hush 1.1.1+ applies a new page.js live): the previous run is torn down first.
 (() => {
+  if (window.__hushTeardown) window.__hushTeardown();
   const post = m => window.webkit.messageHandlers.hush.postMessage(m);
+  const ac = new AbortController();
+  const on = (type, f) => addEventListener(type, f, { capture: true, signal: ac.signal });
 
-  const style = document.createElement('style');
-  style.id = 'hush-clean';
-  (document.head || document.documentElement).appendChild(style);
+  let style = document.getElementById('hush-clean');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'hush-clean';
+    (document.head || document.documentElement).appendChild(style);
+  }
   window.__hushSetCSS = css => { style.textContent = css; };
   window.__hushClean = on => { style.disabled = !on; };
 
   // Discord's top bar stands in for the title bar: drag it to move the window, double-click to zoom.
   const inBar = e => e.clientY < 32 && e.button === 0 &&
     !e.target.closest('button, a, input, textarea, [role=button], [role=tab], [role=switch], [contenteditable=true]');
-  addEventListener('mousedown', e => { if (inBar(e) && e.detail === 1) post({ type: 'drag' }); }, true);
-  addEventListener('dblclick', e => { if (inBar(e)) post({ type: 'zoom' }); }, true);
+  on('mousedown', e => { if (inBar(e) && e.detail === 1) post({ type: 'drag' }); });
+  on('dblclick', e => { if (inBar(e)) post({ type: 'zoom' }); });
 
   // Double-click a message: edit it if it's yours, reply to it if not. Uses the message's own hover buttons.
   // Links, media, code, embeds, reactions and the edit box keep their usual double-click.
@@ -24,8 +31,8 @@
     if (b) b.click();
     return !!b;
   };
-  addEventListener('mousedown', e => { if (e.detail === 2 && messageAt(e)) e.preventDefault(); }, true);
-  addEventListener('dblclick', e => {
+  on('mousedown', e => { if (e.detail === 2 && messageAt(e)) e.preventDefault(); });
+  on('dblclick', e => {
     const li = messageAt(e);
     if (!li) return;
     getSelection().removeAllRanges();
@@ -34,7 +41,7 @@
       (li.firstElementChild || li).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       requestAnimationFrame(() => press(li));
     }
-  }, true);
+  });
 
   // Voice panel: the activity button has no aria label, so CSS can't pick it. Each button's tooltip text is read from
   // Discord's component data instead; activities, soundboard and empty slots get data-hush-hide (hidden by clean.css).
@@ -63,7 +70,7 @@
     pending = true;
     requestAnimationFrame(() => { pending = false; tidyVoice(); });
   });
-  setInterval(() => {
+  const panelTimer = setInterval(() => {
     const panel = document.querySelector('section[aria-label="User status and settings"]');
     if (panel && panel !== watched) {
       observer.disconnect();
@@ -72,4 +79,11 @@
       tidyVoice();
     }
   }, 3000);
+
+  window.__hushTeardown = () => {
+    ac.abort();
+    observer.disconnect();
+    clearInterval(panelTimer);
+    document.querySelectorAll('[data-hush-hide]').forEach(el => el.removeAttribute('data-hush-hide'));
+  };
 })();

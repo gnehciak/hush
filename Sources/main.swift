@@ -50,7 +50,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     var titleWatch: NSKeyValueObservation?
     let pages = PageStore()
     let updater = Updater()
-    var scriptsKey = ""
+    var loadKey = ""
+    var pageScript = ""
     var reloadWhenQuiet = false
 
     override init() {
@@ -126,7 +127,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         ucc.addUserScript(WKUserScript(source: files.page + "\n;window.__hushSetCSS(\(jsString(files.css)));",
                                        injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if Test.timers { ucc.addUserScript(WKUserScript(source: timerCensus, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
-        scriptsKey = files.scriptsKey
+        loadKey = files.loadKey
+        pageScript = files.page
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "hush-block", encodedContentRuleList: files.block) { list, error in
             ucc.removeAllContentRuleLists()
             if let list { ucc.add(list) } else { NSLog("Hush: block.json: %@", String(describing: error)) }
@@ -134,14 +136,22 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
-    // CSS applies at once. Script changes need a reload: straight away from the dev folder,
-    // otherwise the next time the window is hidden and no call is on.
+    // CSS and page.js apply at once in the open page (page.js tears down its previous run).
+    // start.js and block.json need a reload: straight away from the dev folder, otherwise the next time the window is
+    // hidden and no call is on.
     func pageChanged(_ files: PageFiles) {
-        let scripts = files.scriptsKey != scriptsKey
+        let needsLoad = files.loadKey != loadKey
+        let pageChanged = files.page != pageScript
         installScripts(files)
-        web.evaluateJavaScript("window.__hushSetCSS && window.__hushSetCSS(\(jsString(files.css)))")
+        if pageChanged && !needsLoad {
+            web.evaluateJavaScript(files.page + "\n;window.__hushSetCSS(\(jsString(files.css)));window.__hushClean(\(Prefs.clean));") { _, error in
+                if let error { NSLog("Hush: page.js live update failed: %@", String(describing: error)) }
+            }
+        } else {
+            web.evaluateJavaScript("window.__hushSetCSS && window.__hushSetCSS(\(jsString(files.css)))")
+        }
         NSLog("Hush: page files from %@ %@", files.origin, String(files.sha.prefix(7)))
-        guard scripts else { return }
+        guard needsLoad else { return }
         if files.origin == "dev" { web.reload() } else { reloadWhenQuiet = true; quietWork() }
     }
 
