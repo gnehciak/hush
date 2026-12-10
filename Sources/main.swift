@@ -299,6 +299,10 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func pageMemoryMB() -> Double? {
         guard let pid = (web.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value, pid > 0 else { return nil }
+        return footprintMB(pid)
+    }
+
+    func footprintMB(_ pid: Int32) -> Double? {
         var info = rusage_info_v2()
         let ok = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
@@ -351,7 +355,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                         let kill = NSSelectorFromString("_killWebContentProcessAndResetState")
                         if self.web.responds(to: kill) { self.web.perform(kill) }
                         self.web.removeFromSuperview()
-                        self.stopHelpers()
+                        self.stopHelpers(overMB: 0)
                         self.hibernateBadge = 0
                         self.watcher.start(token: token, superProperties: props, dnd: dnd)
                         NSLog("Hush: hibernating")
@@ -365,20 +369,24 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
-    // WebKit's networking and GPU processes aren't needed with no page, and WebKit's own housekeeping wakes them
-    // (to about 40 and 80 MB) every few minutes. WebKit starts them again by itself when Discord loads.
-    func stopHelpers() {
+    // WebKit's networking and GPU processes aren't needed with no page, but WebKit restarts the networking process
+    // within seconds of it stopping, and its housekeeping grows them (to about 40 and 80 MB) over a few minutes.
+    // So each one is stopped when it has grown past the limit; a fresh one is about 5 MB.
+    func stopHelpers(overMB limit: Double = 20) {
         let store = WKWebsiteDataStore.default()
-        let netID = NSSelectorFromString("_networkProcessIdentifier")
-        let terminateNet = NSSelectorFromString("_terminateNetworkProcess")
-        if store.responds(to: netID), (store.value(forKey: "_networkProcessIdentifier") as? NSNumber)?.intValue ?? 0 > 0,
-           store.responds(to: terminateNet) {
-            store.perform(terminateNet)
-        }
         let pool = web.configuration.processPool
-        if pool.responds(to: NSSelectorFromString("_gpuProcessIdentifier")),
-           let gpu = (pool.value(forKey: "_gpuProcessIdentifier") as? NSNumber)?.int32Value, gpu > 0 {
-            kill(gpu, SIGTERM)
+        func pid(_ obj: NSObject, _ key: String) -> Int32 {
+            obj.responds(to: NSSelectorFromString(key)) ? (obj.value(forKey: key) as? NSNumber)?.int32Value ?? 0 : 0
+        }
+        let net = pid(store, "_networkProcessIdentifier")
+        if net > 0, footprintMB(net) ?? 0 > limit, store.responds(to: NSSelectorFromString("_terminateNetworkProcess")) {
+            store.perform(NSSelectorFromString("_terminateNetworkProcess"))
+        }
+        let gpu = pid(pool, "_gpuProcessIdentifier")
+        if gpu > 0, footprintMB(gpu) ?? 0 > limit { kill(gpu, SIGTERM) }
+        let webPid = pid(web, "_webProcessIdentifier")
+        if webPid > 0, footprintMB(webPid) ?? 0 > limit, pool.responds(to: NSSelectorFromString("_terminateAllWebContentProcesses")) {
+            pool.perform(NSSelectorFromString("_terminateAllWebContentProcesses"))
         }
     }
 
@@ -397,6 +405,15 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if let files = pendingFiles { pendingFiles = nil; installScripts(files) }
         web.load(URLRequest(url: URL(string: "https://discord.com" + (target ?? "/app"))!))
         NSLog("Hush: awake")
+    }
+
+    // A watcher notification was clicked: Discord at that conversation, in front.
+    func open(path: String) {
+        if hibernating { wake(to: path) }
+        else { web.evaluateJavaScript("window.__hushGo && window.__hushGo(\(jsString(path)))") }
+        parkedPath = nil
+        pendingPath = nil
+        show()
     }
 
     func watcherNotify(_ m: WatchedMessage) {
@@ -538,13 +555,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
         if let path = response.notification.request.content.userInfo["path"] as? String {
-            DispatchQueue.main.async {
-                if self.hibernating { self.wake(to: path) }
-                else { self.web.evaluateJavaScript("window.__hushGo && window.__hushGo(\(jsString(path)))") }
-                self.parkedPath = nil
-                self.pendingPath = nil
-                self.show()
-            }
+            DispatchQueue.main.async { self.open(path: path) }
         } else if let id = response.notification.request.content.userInfo["id"] as? Int {
             DispatchQueue.main.async {
                 self.parkedPath = nil   // the notification's channel wins over the one Discord was parked away from
@@ -1025,6 +1036,9 @@ enum Test {
                 case "wakeToFirstDM":
                     c.wake(to: Test.firstDMPath)
                     next(10)
+                case "clickFirstDM":
+                    c.open(path: Test.firstDMPath ?? "/channels/@me")
+                    next(10)
                 case "fakenotify":
                     c.watcherNotify(WatchedMessage(title: "Test", body: "made-up notification", path: "/channels/@me", thread: "test"))
                     next(10)
@@ -1035,6 +1049,22 @@ enum Test {
                     let note = UNMutableNotificationContent(); note.title = "Test"; note.body = "post only"
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
                     next(10)
+                case "drop": c.watcher.testDrop(); next(15)
+                case "watchprocs":
+                    let pool = c.web.configuration.processPool
+                    let store = WKWebsiteDataStore.default()
+                    var n = 0
+                    let t0 = Date()
+                    let t = Timer(timeInterval: 2, repeats: true) { timer in
+                        let web = (pool.value(forKey: "_webProcessCount") as? NSNumber)?.intValue ?? -1
+                        let net = (store.value(forKey: "_networkProcessIdentifier") as? NSNumber)?.intValue ?? -1
+                        let gpu = (pool.value(forKey: "_gpuProcessIdentifier") as? NSNumber)?.intValue ?? -1
+                        print(String(format: "procs t=%2.0f web %d net %d gpu %d", Date().timeIntervalSince(t0), web, net, gpu))
+                        n += 1
+                        if n >= 45 { timer.invalidate() }
+                    }
+                    RunLoop.main.add(t, forMode: .common)
+                    next(92)
                 case "watcher": print("watcher:", c.watcher.summary, "ready", c.watcher.readyAt != nil); next(0)
                 case "rules": Test.rules(c); next(0)
                 case "hide": c.window.orderOut(nil); next(3)

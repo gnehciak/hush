@@ -1,4 +1,4 @@
-import Foundation
+import Cocoa
 
 // Hibernation watcher: while Discord's page is shut down, one read-only gateway connection keeps notifications coming.
 // It identifies with the web client's own properties (captured from its X-Super-Properties header), sends nothing but
@@ -60,6 +60,23 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
         retries = 0
         connect(resume: false)
     }
+
+    // After the Mac wakes the old socket is usually dead; reconnect (resuming) straight away instead of waiting
+    // for a missed heartbeat.
+    override init() {
+        super.init()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.running else { return }
+            self.log("Mac woke, reconnecting")
+            self.retries = 0
+            self.heartbeat?.invalidate(); self.heartbeat = nil
+            self.socket?.cancel(); self.socket = nil
+            self.connect(resume: self.sessionID != nil)
+        }
+    }
+
+    // Tests: drop the connection as a network change would.
+    func testDrop() { socket?.cancel(with: .goingAway, reason: nil) }
 
     func stop() {
         running = false
