@@ -369,6 +369,12 @@ enum Test {
                     c.web.evaluateJavaScript("const s = document.querySelector('[class*=\"messagesWrapper\"] [class*=\"scroller\"]'); if (s) s.scrollTop = 0; !!s") { r, _ in print("scrollup:", r ?? "nil"); next(2) }
                 case "scrolldown":
                     c.web.evaluateJavaScript("const s = document.querySelector('[class*=\"messagesWrapper\"] [class*=\"scroller\"]'); if (s) s.scrollTop = s.scrollHeight; !!s") { _, _ in next(2) }
+                case "openServer":
+                    c.web.evaluateJavaScript("document.querySelector('[aria-label=\"Servers\"] [data-list-item-id^=\"guildsnav___\"]:not([class*=\"folderButton\"])')?.click()"); next(3)
+                case "openSettings":
+                    c.web.evaluateJavaScript("document.querySelector('[aria-label=\"User Settings\"]')?.click()"); next(3)
+                case "closeLayer":
+                    c.web.evaluateJavaScript("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true}))"); next(2)
                 case "openFirstDM":
                     c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)
