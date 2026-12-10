@@ -365,6 +365,12 @@ enum Test {
                         : "document.getElementById('hush-fake-voice')?.remove()")
                     c.after(1) { print("voice:", c.voiceConnected, "inCall", c.inCall); next(0) }
                 case "history": print("history: back", c.web.backForwardList.backList.count, "forward", c.web.backForwardList.forwardList.count); next(0)
+                case "scrollup":
+                    c.web.evaluateJavaScript("const s = document.querySelector('[class*=\"messagesWrapper\"] [class*=\"scroller\"]'); if (s) s.scrollTop = 0; !!s") { r, _ in print("scrollup:", r ?? "nil"); next(2) }
+                case "scrolldown":
+                    c.web.evaluateJavaScript("const s = document.querySelector('[class*=\"messagesWrapper\"] [class*=\"scroller\"]'); if (s) s.scrollTop = s.scrollHeight; !!s") { _, _ in next(2) }
+                case "openFirstDM":
+                    c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)

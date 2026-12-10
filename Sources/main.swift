@@ -280,6 +280,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     // Parking: while hidden, Discord is moved to its light Friends page so the open channel's messages, images and
     // layout can be freed (about 200 MB); showing the window goes back to where you were.
     var parkedPath: String?
+    var parkSkipped = false    // scrolled up when parking was due: not retried until the window is shown again
     var pendingPath: String?   // where to go back to after a fresh process, once the window is shown
 
     var loadingFresh = false

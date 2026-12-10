@@ -197,16 +197,30 @@ extension Controller {
     }
 
     func park() {
-        guard parkedPath == nil, pendingPath == nil, !inCall, let url = web.url, isDiscord(url) else { return }
+        guard parkedPath == nil, pendingPath == nil, !parkSkipped, !inCall, let url = web.url, isDiscord(url) else { return }
         let path = url.path
         guard path.hasPrefix("/channels/"), path != "/channels/@me" else { relieveMemory(); return }
+        // Not when scrolled up reading older messages: coming back would land at the newest ones.
+        let js = """
+          (() => { const s = document.querySelector('[class*="messagesWrapper"] [class*="scroller"]');
+            window.__hushParkInfo = s ? [s.scrollHeight, Math.round(s.scrollTop), s.clientHeight].join(' ') : 'no scroller';
+            if (s && s.scrollHeight - s.scrollTop - s.clientHeight > 80) return false;
+            window.__hushGo && window.__hushGo('/channels/@me'); return true; })()
+        """
         parkedPath = path
-        web.evaluateJavaScript("window.__hushGo && window.__hushGo('/channels/@me')") { _, _ in
+        web.evaluateJavaScript(js) { r, _ in
+            if (r as? Bool) != true { self.parkedPath = nil; self.parkSkipped = true }
+            if Test.active {
+                self.web.evaluateJavaScript("window.__hushParkInfo") { info, _ in
+                    print("park:", (r as? Bool) == true ? "parked" : "skipped (scrolled up)", info ?? "")
+                }
+            }
             self.after(3) { self.relieveMemory() }
         }
     }
 
     func unpark() {
+        parkSkipped = false
         guard let path = parkedPath ?? pendingPath else { return }
         parkedPath = nil
         pendingPath = nil
