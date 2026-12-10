@@ -581,3 +581,13 @@
 2026-12-11 03:04	autohib		showquick	134	307
 2026-12-11 03:04	autohib		wait5	286	395
 2026-12-11 03:04	autohib		where	195	304
+2026-12-11 03:07	withscripts		fresh	387	540
+2026-12-11 03:07	withscripts		openFirstDM	462	553
+2026-12-11 03:07	withscripts		wait30	460	546
+2026-12-11 03:07	withscripts		wait60	457	543
+2026-12-11 03:07	withscripts		wait60	242	326
+2026-12-11 03:10	noscripts		fresh	381	534
+2026-12-11 03:10	noscripts		openFirstDM	455	547
+2026-12-11 03:10	noscripts		wait30	453	538
+2026-12-11 03:10	noscripts		wait60	447	532
+2026-12-11 03:10	noscripts		wait60	238	322
