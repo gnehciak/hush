@@ -122,7 +122,7 @@ enum Test {
         }
     }
 
-    // Made-up events through the watcher's notification rules, against a made-up READY.
+    // Made-up events through the watcher's notification rules (19), against a made-up READY.
     static func rules(_ c: Controller) {
         let w = Watcher()
         let ready: [String: Any] = [
@@ -140,6 +140,8 @@ enum Test {
                 ["id": "501", "type": 1, "recipients": [["id": "2", "username": "alice", "global_name": "Alice"]]],
                 ["id": "502", "type": 3, "name": "Pals", "recipients": [["id": "2", "username": "alice"], ["id": "3", "username": "bob"]]],
                 ["id": "503", "type": 1, "recipients": [["id": "4", "username": "quiet"]]],
+                ["id": "504", "type": 1, "is_message_request": true, "recipients": [["id": "5", "username": "stranger"]]],
+                ["id": "505", "type": 1, "is_spam": true, "recipients": [["id": "6", "username": "spammer"]]],
             ],
             "relationships": [["id": "66", "type": 2]],
             "user_guild_settings": ["entries": [
@@ -154,6 +156,9 @@ enum Test {
             ("DM from Alice", ["author": alice, "channel_id": "501", "content": "hi <@1>"], true),
             ("group DM", ["author": alice, "channel_id": "502", "content": "yo"], true),
             ("muted DM", ["author": ["id": "4", "username": "quiet"], "channel_id": "503", "content": "x"], false),
+            ("message request", ["author": ["id": "5", "username": "stranger"], "channel_id": "504", "content": "hey"], false),
+            ("spam DM", ["author": ["id": "6", "username": "spammer"], "channel_id": "505", "content": "free nitro"], false),
+            ("@silent DM", ["author": alice, "channel_id": "501", "content": "shh", "flags": 4096], false),
             ("own message", ["author": ["id": "1"], "channel_id": "501", "content": "me"], false),
             ("blocked user", ["author": ["id": "66"], "channel_id": "501", "content": "spam"], false),
             ("all-messages server", ["author": alice, "channel_id": "101", "guild_id": "100", "content": "hello"], true),

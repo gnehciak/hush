@@ -39,6 +39,7 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
     private var guildDefault: [String: Int] = [:]              // guild → default_message_notifications
     private var channels: [String: (name: String, guild: String?, parent: String?, type: Int)] = [:]
     private var blocked = Set<String>()
+    private var quietDMs = Set<String>()                       // message requests and spam: Discord doesn't notify
     private var guildSettings: [String: [String: Any]] = [:]   // guild id or "@me" → settings entry
     private(set) var readyAt: Date?
 
@@ -88,7 +89,7 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
         session = nil
         token = ""
         seq = nil; sessionID = nil; resumeURL = nil
-        me = ""; myRoles = [:]; guildNames = [:]; guildDefault = [:]; channels = [:]; blocked = []; guildSettings = [:]
+        me = ""; myRoles = [:]; guildNames = [:]; guildDefault = [:]; channels = [:]; blocked = []; quietDMs = []; guildSettings = [:]
         readyAt = nil
     }
 
@@ -228,6 +229,7 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
             log("resumed")
         case "MESSAGE_CREATE": message(d)
         case "CHANNEL_CREATE", "CHANNEL_UPDATE", "THREAD_CREATE": addChannel(d, guild: d["guild_id"] as? String)
+        case "CHANNEL_DELETE": if let id = d["id"] as? String { channels[id] = nil; quietDMs.remove(id) }
         case "USER_GUILD_SETTINGS_UPDATE": addSettings(d)
         case "CALL_CREATE": call(d)
         case "SESSIONS_REPLACE":
@@ -290,6 +292,8 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
 
     private func addChannel(_ c: [String: Any], guild: String?) {
         guard let id = c["id"] as? String else { return }
+        if c["is_message_request"] as? Bool == true || c["is_spam"] as? Bool == true { quietDMs.insert(id) }
+        else if c["is_message_request"] != nil || c["is_spam"] != nil { quietDMs.remove(id) }
         let type = c["type"] as? Int ?? 0
         var name = c["name"] as? String ?? ""
         if name.isEmpty, let rec = c["recipients"] as? [[String: Any]] {
@@ -327,6 +331,7 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
               authorID != me, !blocked.contains(authorID), let channelID = d["channel_id"] as? String else { return nil }
         let type = d["type"] as? Int ?? 0
         guard [0, 19, 20, 23].contains(type) else { return nil }   // default, reply, slash command, context menu command
+        if (d["flags"] as? Int ?? 0) & 4096 != 0 { return nil }    // sent with @silent
         let guild = d["guild_id"] as? String
         let chan = channels[channelID]
         let name = displayName(author)
@@ -335,7 +340,8 @@ final class Watcher: NSObject, URLSessionWebSocketDelegate {
         text = readable(text, mentions: d["mentions"] as? [[String: Any]] ?? [])
 
         guard let guild else {
-            // DMs and group DMs.
+            // DMs and group DMs. Message requests and spam stay quiet, as in Discord.
+            if quietDMs.contains(channelID) { return nil }
             let entry = guildSettings["@me"]
             if isMuted(override(entry, channelID)) { return nil }
             let isGroup = chan?.type == 3
