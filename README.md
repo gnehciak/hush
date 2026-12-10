@@ -10,6 +10,7 @@ Discord's web app in a plain Mac window, with the clutter and telemetry taken ou
 - **No title bar.** The window buttons sit in Discord's empty top bar, which drags the window; double-click zooms.
 - macOS notifications, Dock badge from the unread count, links outside Discord open in the default browser, downloads go to ~/Downloads, microphone and camera for calls, ⌘+ / ⌘- / ⌘0 zoom (remembered).
 - ⌘W hides the window and Hush keeps running; the Dock icon brings it back. ⌘Q quits.
+- **Open at Login** (Hush menu): a launchd agent inside the app (`SMAppService.agent`, `Contents/Library/LaunchAgents`) starts Hush hidden at login, so notifications arrive without a window. Only one copy runs: a second one quits at launch (launchd starts one straight away when the option is turned on).
 
 ## Memory
 

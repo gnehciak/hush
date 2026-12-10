@@ -22,6 +22,7 @@ func buildMenu(_ c: Controller) -> NSMenu {
     submenu("Hush", [
         item("About Hush", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp),
         item("Check for Updates…", #selector(Controller.checkForUpdates(_:)), target: c),
+        item("Open at Login", #selector(Controller.toggleLogin(_:)), target: c),
         .separator(),
         item("Hide Hush", #selector(NSApplication.hide(_:)), "h", target: NSApp),
         item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], target: NSApp),

@@ -396,6 +396,12 @@ enum Test {
                     }
                 case "openFirstDM":
                     c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
+                case "logintest":
+                    let agent = Controller.loginAgent
+                    print("login: before", agent.status.rawValue)
+                    do { try agent.register(); print("login: registered", agent.status.rawValue) } catch { print("login: register failed", error.localizedDescription) }
+                    do { try agent.unregister(); print("login: unregistered", agent.status.rawValue) } catch { print("login: unregister failed", error.localizedDescription) }
+                    next(0)
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)

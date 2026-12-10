@@ -70,6 +70,23 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp build/Hush "$APP/Contents/MacOS/Hush"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# Login item: launchd starts Hush hidden at login once Hush › Open at Login is on (SMAppService.agent).
+mkdir -p "$APP/Contents/Library/LaunchAgents"
+cat > "$APP/Contents/Library/LaunchAgents/local.hush.app.login.plist" <<'AGENT'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>local.hush.app.login</string>
+    <key>BundleProgram</key><string>Contents/MacOS/Hush</string>
+    <key>ProgramArguments</key><array><string>Contents/MacOS/Hush</string><string>--background</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+AGENT
+
 # Page files, with the commit time of page/ so the app can tell whether a downloaded copy is newer.
 mkdir -p "$APP/Contents/Resources/page"
 cp page/start.js page/page.js page/clean.css page/block.json page/manifest.json "$APP/Contents/Resources/page/"

@@ -1,6 +1,7 @@
 import Cocoa
 import WebKit
 import UserNotifications
+import ServiceManagement
 import notify
 
 // Hush: Discord's own web app in a plain native window, with the upsells hidden.
@@ -487,6 +488,22 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         NSApp.terminate(nil)
     }
 
+    // Open at Login starts Hush hidden (--background), so it's there for notifications without a window.
+    static let loginAgent = SMAppService.agent(plistName: "local.hush.app.login.plist")
+
+    @objc func toggleLogin(_ sender: NSMenuItem) {
+        let agent = Self.loginAgent
+        do {
+            if agent.status == .enabled { try agent.unregister() } else { try agent.register() }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Open at Login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        if agent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
     @objc func toggleHibernate(_ sender: NSMenuItem) {
         if !Prefs.hibernate {
             let alert = NSAlert()
@@ -522,6 +539,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         case #selector(toggleClean(_:)): item.state = Prefs.clean ? .off : .on
         case #selector(toggleLowMemory(_:)): item.state = Prefs.lowMemory ? .on : .off
         case #selector(toggleHibernate(_:)): item.state = Prefs.hibernate ? .on : .off
+        case #selector(toggleLogin(_:)): item.state = Self.loginAgent.status == .enabled ? .on : .off
         case #selector(back(_:)): return web.canGoBack
         case #selector(forward(_:)): return web.canGoForward
         default: break
@@ -536,6 +554,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controller: Controller!
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // One copy only (a second would find Discord signed out). Turning on Open at Login makes launchd start one
+        // straight away; it just leaves.
+        let me = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "local.hush.app")
+            .filter { $0.processIdentifier != me }
+        if !others.isEmpty && !Test.active {
+            if !CommandLine.arguments.contains("--background") { others.first?.activate() }
+            exit(0)
+        }
         controller = Controller()
         NSApp.mainMenu = buildMenu(controller)
         UNUserNotificationCenter.current().delegate = controller
