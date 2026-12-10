@@ -99,7 +99,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         web = HushWebView(frame: .zero, configuration: config)
         web.customUserAgent = safariUA
-        web.allowsBackForwardNavigationGestures = true
+        web.allowsBackForwardNavigationGestures = !Lab.flags.contains("nogesture")
         web.allowsMagnification = true
         web.pageZoom = Prefs.zoom
         web.setValue(false, forKey: "drawsBackground")
