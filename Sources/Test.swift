@@ -416,6 +416,7 @@ enum Test {
                     do { try agent.register(); print("login: registered", agent.status.rawValue) } catch { print("login: register failed", error.localizedDescription) }
                     do { try agent.unregister(); print("login: unregistered", agent.status.rawValue) } catch { print("login: unregister failed", error.localizedDescription) }
                     next(0)
+                case "toggleLowMemory": c.toggleLowMemory(NSMenuItem()); next(30)
                 case "hibernated?": print("hibernating:", c.hibernating); next(0)
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)
