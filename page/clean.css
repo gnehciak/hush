@@ -1,0 +1,48 @@
+/* Hidden parts of Discord. Selectors use hrefs, aria labels and class-name prefixes, since the hash after "_" changes. */
+
+/* Upsells */
+li:has(a[href="/store"]), li:has(a[href="/shop"]), li:has(a[href^="/quest-home"]),
+li:has(a[href^="/discovery/quests"]),
+[class*="nowPlayingColumn"], [class*="giftButton"],
+[aria-label="Send a gift"], [aria-label="Open sticker picker"],
+
+/* Top bar: title, friends count, inbox, help. The empty bar holds the window buttons. */
+[class^="bar_"] > [class^="title_"] > *, [class^="bar_"] > [class^="trailing_"],
+
+/* Chat header */
+[aria-label="Pinned Messages"], [aria-label="Invite to Group DM"], [aria-label="Add Friends to DM"],
+[aria-label="Show Member List"], [aria-label="Hide Member List"], [aria-label="Threads"],
+[class*="membersWrap_"],
+
+/* Message box: GIF, emoji, apps (":" still brings up emoji) */
+[class*="buttons_"] > [class*="buttonContainer_"]:has([aria-label="Open GIF picker"]),
+[class*="buttons_"] > [class*="buttonContainer_"]:has([aria-label="Add Emoji"]),
+[class*="buttons_"] > [class*="buttonContainer_"]:has([aria-label="Apps"]),
+[class*="buttons_"] > [class*="buttonContainer_"]:has([aria-label="Send a gift"]),
+
+/* DM list: status lines, member counts, clan tags, decorations; add-server and below */
+nav[aria-label="Private channels"] [class*="subText_"],
+[class*="clanTag_"], [class*="chipletContainerInner_"],
+[class*="avatarDecoration"], [class*="nameplate"],
+[aria-label="Servers"][role="group"] ~ *,
+
+/* DM column: search button (⌘K still works), Friends, the Direct Messages heading */
+nav[aria-label="Private channels"] > [class^="searchBar_"],
+[class*="friendsButtonContainer_"], nav[aria-label="Private channels"] [class*="sectionDivider_"],
+h2[class*="privateChannelsHeaderContainer_"],
+
+/* Account panel: no input and output menus */
+[aria-label="Input Options"], [aria-label="Output Options"],
+
+/* One-to-one DMs: profile panel, its toggle, add-to-DM, status line; bot tags in the DM list */
+main[class*="chatContent_"] ~ aside, [aria-label="Hide User Profile"], [aria-label="Show User Profile"],
+[aria-label="Add to DM"], [class*="dmHeaderActivityStatus_"],
+nav[aria-label="Private channels"] [class*="botTag"],
+
+/* Voice panel: activities and soundboard */
+[aria-label="Start an Activity" i], [aria-label="Open Soundboard" i], [aria-label="Soundboard" i],
+
+/* Chat header icon */
+section[aria-label="Channel header"] [class*="children_"] [class*="gdmIcon_"],
+section[aria-label="Channel header"] [class*="children_"] [role="img"]
+{ display: none !important; }
