@@ -1,32 +1,50 @@
 # Hush
 
-Discord's web app in a plain Mac window, with the clutter and telemetry taken out. You sign in at discord.com as normal (QR code, passkey or password), so it isn't an unofficial API client and doesn't put the account at risk. It runs on WebKit (Apple's WKWebView, the engine Safari uses), not Chromium, so the app itself is a few MB.
+Discord's web app in a plain Mac window, with the clutter and telemetry taken out and memory kept down. You sign in at discord.com as normal (QR code, passkey or password). It runs on WebKit (Apple's WKWebView, the engine Safari uses), not Chromium, so the app itself is a few MB.
 
 ## What it does
 
-- Hides upsells (Nitro, Shop, Quests, gifts, stickers), the top bar's icons, extra chat header buttons (pins, add-to-DM, threads, member list, profile panel), GIF, emoji and apps in the message box (type ":" for emoji), status lines, tags and decorations in the DM list, add server, discover and download in the server list, and the voice panel's activities and soundboard. View › Show Extras (⇧⌘E) brings them back. The list is `page/clean.css`.
-- Blocks Discord's telemetry: analytics ("science"), metrics, error reports and Cloudflare page-speed beacons are answered inside the page with an empty success (`page/start.js`), and `page/block.json` blocks anything that gets past.
-- Double-click your own message to edit it, someone else's to reply (`page/page.js`).
-- No title bar: the window buttons sit in Discord's empty top bar, which drags the window; double-click zooms.
+- **Less clutter.** Hides upsells (Nitro, Shop, Quests, gifts, stickers), the top bar's icons, extra chat header buttons (pins, add-to-DM, threads, member list, profile panel, notification settings), GIF, emoji and apps in the message box (type ":" for emoji), status lines, tags and decorations in the DM list, invite and create-channel buttons, add server, discover and download in the server list, and the voice panel's activities and soundboard. View › Show Extras (⇧⌘E) brings them back. The list is `page/clean.css`; the voice panel's activity button has no label, so `page/page.js` finds it by its tooltip text.
+- **No telemetry.** Analytics ("science"), metrics, error reports and Cloudflare page-speed beacons are answered inside the page with an empty success (`page/start.js`); `page/block.json` blocks anything that gets past.
+- **Double-click** your own message to edit it, someone else's to reply. Names, links, mentions and emoji keep Discord's own double-click.
+- **No title bar.** The window buttons sit in Discord's empty top bar, which drags the window; double-click zooms.
 - macOS notifications, Dock badge from the unread count, links outside Discord open in the default browser, downloads go to ~/Downloads, microphone and camera for calls, ⌘+ / ⌘- / ⌘0 zoom (remembered).
 - ⌘W hides the window and Hush keeps running; the Dock icon brings it back. ⌘Q quits.
 
+## Memory
+
+Measured on 11 Dec 2026 with `tools/memlab.py` (a fixed tour of 12 DMs and a server's channels, scrolling back through history). Discord's page is almost all JavaScript objects and page structure.
+
+| | Discord's page | all of Hush |
+| --- | --- | --- |
+| After the tour, WebKit defaults | 740–810 MB | 950–1040 MB |
+| After the tour, Use Less Memory | 370–490 MB | 455–610 MB |
+| Hidden a while (parked, fresh process) | about 290 MB | about 400 MB |
+| Hibernated | none | 24–33 MB |
+
+- **Use Less Memory** (View menu, on by default; switching restarts Hush):
+  - JavaScript runs without the JIT: about 300 MB less. Switching to a channel already visited takes about 235 ms instead of 150 ms, and idle CPU is about 2–4% of a core instead of 1–2%.
+  - The page is drawn on the CPU (accelerated and canvas drawing off): WebKit's GPU process stays at about 12 MB instead of 80–120 MB, about 90 MB less in total. Scrolling a busy channel: average frame 20.5 ms either way, 90th percentile 25 ms vs 20–22 ms.
+- **No spare web processes.** WebKit normally keeps a prewarmed web process (50–90 MB) and a process cache; Hush has one page, so both are off.
+- **Cache clearing.** In the background (another app in front, or the window hidden or fully covered), after 30 s and every 3 min while the page is over 300 MB: memory cache cleared and JavaScript garbage collected.
+- **Parking.** 30 s after the window is fully hidden or covered, with no call on, Discord moves to its Friends page and memory is cleared, freeing the open channel's messages, images and layout (75 MB with the JIT off, 200 MB with it on). Showing the window goes straight back; a notification click goes to its own channel instead.
+- **Fresh process.** Hidden 5 min, no call, page over 500 MB, at most every 20 min: the page is unloaded (Discord writes its login token back) and a new web process starts, down to about 290 MB. A reload in the same process keeps more.
+- **Hibernate When Hidden** (View menu, off by default). After 5 min hidden with no call on, Discord's page is unloaded, the login token is read back from localStorage, the web process is shut down, and `Sources/Watcher.swift` keeps one read-only gateway connection for notifications. It identifies with the web client's own X-Super-Properties, sends nothing but identify/resume and heartbeats, and makes no API calls. Notifications follow the account's own settings: muted servers, channels and categories, per-server and per-channel levels, @everyone and role suppression, blocked users, and Do Not Disturb (including changes made on another device while hibernated). The watcher resumes after drops, replaying what was missed, and reconnects as soon as the Mac wakes. While hibernated the web view is out of the window, and WebKit's networking and GPU processes are stopped whenever they grow past 20 MB (WebKit restarts networking within seconds, so it isn't stopped outright). App updates install during hibernation. Showing the window or clicking a notification loads Discord again, at that conversation. It is an API client, which Discord's terms don't allow, hence opt-in with a warning.
+
+The numbers live in `page/manifest.json` "memory", so a push retunes installed copies.
+
+Tried and dropped: WebKit's global low-memory signal (reaches Safari and Mail too, gains inconsistent), `content-visibility: hidden` and `display: none` on the page (30–40 MB at most), WebKit's hidden-page timer throttling and process suppression (no change), blocking avatar decorations, profile effects, nameplates and badges (under 5 MB).
+
+Hidden but awake, the page uses about 3% of a core with the JIT off (1.5% with it on). A sample shows Discord's own work (garbage collection and re-parsing its code while it handles live events), not Hush's cache clearing. Hibernation is the answer for long hides.
+
 ## Updates
 
-Two layers, both from this repo (public, so installed copies need no setup):
+Two layers, both from this public repo, so installed copies need no setup:
 
-- **Page files** (`page/`): installed copies look at the latest commit touching `page/` every 10 minutes. A newer one is downloaded by commit, so the CDN can't serve a stale copy. CSS applies at once. Script and block-list changes apply at the next page reload, which happens on its own once the window has been hidden a minute and no call is on. Pushing to `main` is all it takes. `page/manifest.json` `minApp` holds a page change back from copies older than that app version.
-- **App** (Swift): `./release.sh` (or `./release.sh 1.2.0`) bumps `VERSION`, builds for Apple silicon and Intel, signs with the key in `.signing`, tags, pushes and makes a GitHub release with `Hush.zip`. Installed copies check every 6 hours (Hush › Check for Updates… checks now), download it, and check it is signed by the same certificate as themselves. The update is swapped in when the window has been hidden a minute with no call on, and Hush reopens in the background. It is also swapped in when you quit. Copies outside /Applications never update themselves.
+- **Page files** (`page/`): installed copies look at the latest commit touching `page/` every 10 minutes and download it by commit, so the CDN can't serve a stale copy. CSS and `page.js` apply at once in the open page (`page.js` tears down its previous run). `start.js` and `block.json` apply at the next page load, which happens on its own once the window has been hidden a minute with no call on. Pushing to `main` is all it takes. `page/manifest.json` `minApp` holds a page change back from copies older than that app version.
+- **App** (Swift): `./release.sh` (or `./release.sh 1.4.0`) bumps `VERSION`, builds for Apple silicon and Intel, signs with the key in `.signing`, tags, pushes and makes a GitHub release with `Hush.zip`. Installed copies check every 6 hours (Hush › Check for Updates… checks now), download it, and check it is signed by the same certificate as themselves. The update goes in when the window has been hidden a minute with no call on (Hush reopens in the background), while hibernated, or at quit. Copies outside /Applications never update themselves.
 
 The signing key lives only in `.signing` on the Mac mini (not in git). Back it up: a release signed with a different key is refused by installed copies.
-
-### Developing on the Mac mini
-
-```sh
-defaults write local.hush.app devPageDir ~/Claude/Projects/mac-apps/hush/page
-```
-
-Then the Mac mini's Hush reads `page/` from the project folder. Saving `clean.css` restyles at once, and saving a script reloads the page. It also stops downloading page files from GitHub. `defaults delete local.hush.app devPageDir` undoes it.
 
 ### Installing on another Mac
 
@@ -36,51 +54,44 @@ curl -L https://github.com/gnehciak/hush/releases/latest/download/Hush.zip -o /t
 
 Downloading with curl skips the quarantine flag, so macOS doesn't ask about an unidentified developer. A copy downloaded in a browser needs System Settings › Privacy & Security › Open Anyway once.
 
-## Build
+## Developing
+
+```sh
+defaults write local.hush.app devPageDir ~/Claude/Projects/mac-apps/hush/page
+```
+
+Then Hush reads `page/` from the project folder: saving `clean.css` or `page.js` applies at once, saving `start.js` or `block.json` reloads the page, and page files stop coming from GitHub. `defaults delete local.hush.app devPageDir` undoes it.
 
 `./build.sh` builds `build/Hush.app`; `--install` copies it into /Applications. codesign only finds the local key while its keychain is briefly on the search list, so the script adds it for the signing and restores the list.
 
+Sources: `main.swift` (window, page, navigation, notifications), `Memory.swift` (cache clearing, parking, fresh process, hibernation), `Watcher.swift` (gateway watcher and notification rules), `Page.swift` (page files: dev folder, GitHub, built-in), `Updater.swift`, `Menu.swift`, `WebKitOptions.swift` (JIT, spare processes), `Test.swift`.
+
 ## Tests
 
-Quit Hush first: Discord keeps the login token out of storage while a copy is running, so a second copy gets the login page.
+Quit Hush first: Discord keeps the login token out of storage while a copy is running, so a second copy gets the login page. Tests run `build/Hush.app` and use your signed-in account; nothing is sent.
 
-- `HUSH_SNAPSHOT=/path/out.png build/Hush.app/Contents/MacOS/Hush` saves a picture of the page with the window buttons and quits; add `HUSH_DUMP_PATH=/channels/@me/<id>` to click into a DM first.
-- `HUSH_DUMP=/path/dom.txt` writes the page structure (tags, classes, aria labels, positions, no message text), for updating the hide list.
-- `HUSH_TIMERS=1 HUSH_DUMP=out.json` counts the page's timers over 30 s.
-- `HUSH_TRIMTEST=1` runs the memory trim at once with a 100 MB limit.
-- `tools/measure.py 30` measures CPU and memory of a running Hush and its WebKit helpers.
+`tools/memlab.py label "HUSH_LAB flags" "steps"` runs the steps and measures every process macOS holds Hush responsible for (`tools/responsible.c`) after each one. Steps (`Test.swift`):
 
-Quitting unloads the page before exiting, because Discord only writes the login token back to localStorage as the page unloads. Quit timers are run-loop timers, not DispatchQueue: when quitting from inside a main-queue block, the nested terminate loop never drained the queue.
+| step | does |
+| --- | --- |
+| `tour` | 12 DMs and a server's channels, scrolling back through history |
+| `switch` | times opening 8 DMs (ms each) |
+| `scroll` | 120 frames scrolling a busy channel; frame times |
+| `hide`, `show`, `waitN` | window and time |
+| `relief`, `park`, `unpark`, `newprocess`, `reload` | memory actions |
+| `hibernate`, `wake`, `drop`, `watcher` | hibernation, a dropped gateway connection, watcher state |
+| `rememberDM`, `clickFirstDM`, `where` | a notification click into a DM; where Discord is |
+| `rules` | 16 made-up events through the watcher's notification rules |
+| `dbltest` | real mouse double-clicks on your message and someone else's (`HUSH_DBL_DM=n` picks the DM); Esc after |
 
-## Memory
+`HUSH_LAB=jit|nojit|accel|noaccel` forces those settings; `HUSH_MEMORY='{"parkAfter":5}'` overrides the memory numbers; `HUSH_DEVPAGE=/path` uses another page folder.
 
-Measured with `tools/memlab.py` (a fixed tour of 12 DMs and a server's channels, scrolling back through history), 11 Dec 2026. Discord's page is almost all JavaScript objects and page structure (WebKit Malloc about 500 MB after the tour; compiled JS code 34 MB).
+Other modes: `HUSH_SNAPSHOT=out.png` (a picture with the window buttons; `HUSH_DUMP_PATH` or `HUSH_CLICKS="sel;;sel"` to go somewhere first), `HUSH_DUMP=dom.txt` (page structure: tags, classes, aria labels, positions, no message text), `HUSH_EVAL="js"` (prints an expression, awaited), `HUSH_TRIMTEST=1`, `HUSH_UPDATETEST=1` with `HUSH_UPDATE_ANYWHERE=1`.
 
-| After the tour | page | all Hush processes |
-| --- | --- | --- |
-| JIT on (WebKit default) | 740–810 MB | 950–1040 MB |
-| Use Less Memory (JIT off) | 380–490 MB | 540–610 MB |
+Results from 11 Dec 2026: rules 16/16; double-click 8 of 9 across six DMs (the miss had no Reply button); quiet update 1.3.1 → 1.3.2 swapped in about a minute after hiding and reopened in the background; a copy signed with another key is refused.
 
-- **Use Less Memory** (View menu, on by default): JavaScript runs without the JIT. Costs: switching to a channel already visited takes about 235 ms instead of 150 ms; idle CPU is about 2–4% of a core instead of 1–2%. Switching restarts Hush.
-- **Software drawing** (part of Use Less Memory): WebKit's accelerated drawing and canvas drawing are off, so the GPU process stays at about 12 MB instead of 80–120 MB. `HUSH_MEMTEST=scroll` (120 frames scrolling a busy channel): average frame 20.5 ms either way, 90th percentile 25 ms vs 20–22 ms; same CPU. Repeated tour runs after settling: 455–459 MB total vs 545–546 MB with accelerated drawing (about 90 MB less), tour CPU 39–40 s vs 38 s.
-- **No spare web processes**: WebKit normally keeps a prewarmed web process (50–90 MB) and a process cache; Hush has one page, so both are off.
-- **Parking**: 30 s after the window is fully hidden or covered (no call on), Discord is moved to its Friends page and memory is cleared, freeing the open channel's messages, images and layout (75 MB with the JIT off, 200 MB with it on). Showing the window goes straight back. A notification click goes to the notification's channel instead.
-- **Fresh process**: hidden 5 min, no call, page over 500 MB, at most every 20 min: the page is unloaded (Discord writes its login token back) and a new web process starts, down to about 290 MB. A reload in the same process keeps more.
-- **Hibernate When Hidden** (View menu, off by default): after 5 min hidden with no call on, Discord's page is unloaded (it writes its token back), the token is read from localStorage, the web process is shut down and `Sources/Watcher.swift` keeps one read-only gateway connection for notifications, identifying with the web client's own X-Super-Properties. It applies the account's mute and notification settings, blocks and Do Not Disturb (`HUSH_MEMTEST=rules`: 14/14). Showing the window or clicking a notification loads Discord again, at that conversation. While hibernated the web view is out of the window and WebKit's networking and GPU processes are stopped whenever they grow past 20 MB (WebKit restarts networking within seconds, so it isn't stopped outright). Measured over 8 min: all of Hush 24–33 MB, 0.2 s of CPU in total. The watcher resumes after drops (replaying missed events) and reconnects as soon as the Mac wakes. App updates install during hibernation. It is an API client, which Discord's terms don't allow, hence opt-in.
-- **Cache clearing**: in the background, after 30 s and every 3 min while the page is over 300 MB: memory cache cleared and JavaScript garbage collected.
-- Tried and dropped: WebKit's global low-memory signal (reaches Safari and Mail too, gains inconsistent), `content-visibility: hidden` and `display: none` on the page (30–40 MB at most).
+## Notes
 
-The numbers above live in `page/manifest.json` "memory", so a push retunes installed copies. `HUSH_MEMORY='{"parkAfter":5}'` overrides them in tests; `HUSH_LAB=jit` or `nojit` forces the JIT setting.
-
-## Resources
-
-Measured 10 Dec 2026, signed in and idle: about 1.1–1.6% CPU and 600–650 MB in all. Hush itself is 0.1% and 22 MB, and Discord's page is about 500–550 MB. Hiding the window doesn't lower it, because the page keeps its connection open for notifications. Its idle timers are light: a few every 10–30 s.
-
-
-### Hidden CPU
-
-Hidden but awake, the page uses about 3% of a core with the JIT off (1.5% with it on). A 30 s sample shows it is Discord's own work (garbage collection and re-parsing its code while it handles live events), not Hush's cache clearing: with clearing off the CPU is the same. WebKit's hidden-page timer throttling and process suppression switches made no difference. Hibernation is the answer for long hides.
-
-### Double-click edit and reply
-
-`HUSH_MEMTEST=dbltest` (with `HUSH_DBL_DM=n` for the nth DM) sends real mouse events: it double-clicks the text of one of your messages and one of someone else's, checks an edit box or reply bar opened, then presses Esc. 8 of 9 passed across six DMs; the miss was a message with no Reply button. Double-clicking a name, link, mention or emoji keeps Discord's own behaviour.
+- Quitting unloads the page before exiting, because Discord only writes the login token back to localStorage as the page unloads. Quit timers are run-loop timers, not DispatchQueue: quitting from inside a main-queue block runs a nested loop that never drains the queue.
+- WebKit content rules don't accept `|` alternation; `block.json` has one rule per path.
+- Pages in hidden windows pause animation frames, and Discord's settings and layers wait on them, so tests that drive the UI show the window.
