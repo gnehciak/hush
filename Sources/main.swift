@@ -96,16 +96,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         super.init()
 
-        let content = NSView()
-        web.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(web)
-        NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: content.topAnchor),
-            web.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-        ])
-        window.contentView = content
+        window.contentView = NSView()
+        attachWeb()
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("Main")
@@ -290,7 +282,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func backgroundTick() {
-        guard !hibernating else { return }
+        if hibernating { stopHelpers(); return }
         if Prefs.hibernate, let hidden = hiddenSince, Date().timeIntervalSince(hidden) >= memory("hibernateAfter"), !inCall {
             hibernate()
             return
@@ -358,6 +350,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                         guard self.hibernating else { return }
                         let kill = NSSelectorFromString("_killWebContentProcessAndResetState")
                         if self.web.responds(to: kill) { self.web.perform(kill) }
+                        self.web.removeFromSuperview()
+                        self.stopHelpers()
                         self.hibernateBadge = 0
                         self.watcher.start(token: token, superProperties: props, dnd: dnd)
                         NSLog("Hush: hibernating")
@@ -371,6 +365,23 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
+    // WebKit's networking and GPU processes aren't needed with no page, and WebKit's own housekeeping wakes them
+    // (to about 40 and 80 MB) every few minutes. WebKit starts them again by itself when Discord loads.
+    func stopHelpers() {
+        let store = WKWebsiteDataStore.default()
+        let netID = NSSelectorFromString("_networkProcessIdentifier")
+        let terminateNet = NSSelectorFromString("_terminateNetworkProcess")
+        if store.responds(to: netID), (store.value(forKey: "_networkProcessIdentifier") as? NSNumber)?.intValue ?? 0 > 0,
+           store.responds(to: terminateNet) {
+            store.perform(terminateNet)
+        }
+        let pool = web.configuration.processPool
+        if pool.responds(to: NSSelectorFromString("_gpuProcessIdentifier")),
+           let gpu = (pool.value(forKey: "_gpuProcessIdentifier") as? NSNumber)?.int32Value, gpu > 0 {
+            kill(gpu, SIGTERM)
+        }
+    }
+
     // Back to Discord's page: where the window was, or a notification's channel.
     func wake(to path: String? = nil) {
         guard hibernating else { return }
@@ -381,6 +392,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         pendingPath = nil
         parkedPath = nil
         NSApp.dockTile.badgeLabel = nil
+        attachWeb()
+        placeButtons()
         if let files = pendingFiles { pendingFiles = nil; installScripts(files) }
         web.load(URLRequest(url: URL(string: "https://discord.com" + (target ?? "/app"))!))
         NSLog("Hush: awake")
@@ -447,6 +460,20 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         parkedPath = nil
         freshProcess()
         if let back { pendingPath = back }
+    }
+
+    // The web view is taken out of the window while hibernating: a WKWebView in a window can start a new web process
+    // on its own.
+    func attachWeb() {
+        guard web.superview == nil, let content = window.contentView else { return }
+        web.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(web)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: content.topAnchor),
+            web.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            web.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+        ])
     }
 
     func show() {
@@ -997,6 +1024,16 @@ enum Test {
                 case "wake": c.wake(); next(10)
                 case "wakeToFirstDM":
                     c.wake(to: Test.firstDMPath)
+                    next(10)
+                case "fakenotify":
+                    c.watcherNotify(WatchedMessage(title: "Test", body: "made-up notification", path: "/channels/@me", thread: "test"))
+                    next(10)
+                case "fakebadge":
+                    NSApp.dockTile.badgeLabel = "3"
+                    next(10)
+                case "fakepost":
+                    let note = UNMutableNotificationContent(); note.title = "Test"; note.body = "post only"
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
                     next(10)
                 case "watcher": print("watcher:", c.watcher.summary, "ready", c.watcher.readyAt != nil); next(0)
                 case "rules": Test.rules(c); next(0)
