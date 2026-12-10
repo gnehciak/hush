@@ -29,6 +29,7 @@ let supportDir: URL = {
 struct PageFiles: Equatable {
     var start, page, css, block: String
     var minApp: String
+    var memory: [String: Double] = [:]   // manifest.json "memory": tuning for the memory trim, see Controller.Memory
     var sha: String
     var time: Double     // commit time of the page folder, seconds since 1970
     var origin: String
@@ -64,6 +65,7 @@ final class PageStore {
         let src = text("source.json").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
         return PageFiles(start: start, page: page, css: css, block: block,
                          minApp: m["minApp"] as? String ?? "0",
+                         memory: (m["memory"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue },
                          sha: src["sha"] as? String ?? "", time: (src["time"] as? NSNumber)?.doubleValue ?? 0,
                          origin: origin)
     }

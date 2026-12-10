@@ -220,18 +220,26 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func windowDidExitFullScreen(_ notification: Notification) { placeButtons() }
 
     // MARK: Memory
-    // Discord's page grows as you move around. In the background (another app in front, or the window hidden)
-    // Hush clears its memory cache and collects garbage after 2 minutes and every 10 minutes after that, which frees
-    // about 200 MB without reloading. Hidden 15 minutes with no call on, a page still over the limit is reloaded.
+    // Discord's page grows as you move around. In the background (another app in front, or the window hidden or
+    // fully covered) Hush clears its memory cache and collects garbage, which frees about 200 MB without reloading.
+    // Hidden with no call on, a page still over the limit is reloaded, back to about 350–550 MB.
+    // The numbers come from page/manifest.json "memory", so they can be tuned by a push.
 
     var hiddenSince: Date?
     var inactiveSince: Date?
     var lastRelief = Date.distantPast
+    var lastReload = Date()
     var trimTimer: Timer?
-    static let trimAfter: TimeInterval = 15 * 60
-    static var trimLimitMB: Double = 700
-    static let reliefAfter: TimeInterval = 2 * 60
-    static let reliefEvery: TimeInterval = 10 * 60
+
+    enum Memory {
+        static let defaults: [String: Double] = [
+            "reliefAfter": 30, "reliefEvery": 180, "reliefAboveMB": 400,
+            "reloadAfter": 180, "reloadAboveMB": 550, "reloadEvery": 1200,
+        ]
+    }
+    func memory(_ key: String) -> Double { pages.current.memory[key] ?? Memory.defaults[key]! }
+    static var trimLimitOverride: Double?
+    static var trimAfterOverride: TimeInterval?
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
         if window.occlusionState.contains(.visible) { hiddenSince = nil }
@@ -244,12 +252,12 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         backgroundChanged()
     }
 
-    // The one-minute tick only runs while Hush is in the background.
+    // The 30-second tick only runs while Hush is in the background.
     func backgroundChanged() {
         let background = hiddenSince != nil || inactiveSince != nil
         if background, trimTimer == nil {
-            let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.backgroundTick() }
-            t.tolerance = 15
+            let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.backgroundTick() }
+            t.tolerance = 10
             RunLoop.main.add(t, forMode: .common)
             trimTimer = t
         } else if !background {
@@ -259,8 +267,9 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func backgroundTick() {
         let since = [hiddenSince, inactiveSince].compactMap { $0 }.min()
-        if let since, Date().timeIntervalSince(since) >= Self.reliefAfter,
-           Date().timeIntervalSince(lastRelief) >= Self.reliefEvery {
+        if let since, Date().timeIntervalSince(since) >= memory("reliefAfter"),
+           Date().timeIntervalSince(lastRelief) >= memory("reliefEvery"),
+           (pageMemoryMB() ?? 0) > memory("reliefAboveMB") {
             relieveMemory()
         }
         quietWork()
@@ -286,8 +295,11 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func trimIfNeeded() {
-        guard let since = hiddenSince, Date().timeIntervalSince(since) >= Self.trimAfter,
-              !inCall, let mb = pageMemoryMB(), mb > Self.trimLimitMB else { return }
+        guard let since = hiddenSince,
+              Date().timeIntervalSince(since) >= (Self.trimAfterOverride ?? memory("reloadAfter")),
+              Date().timeIntervalSince(lastReload) >= (Self.trimAfterOverride.map { _ in 0 } ?? memory("reloadEvery")),
+              !inCall, let mb = pageMemoryMB(), mb > (Self.trimLimitOverride ?? memory("reloadAboveMB")) else { return }
+        lastReload = Date()
         NSLog("Hush: page at %.0f MB, reloading", mb)
         if Test.trim { print("trim: reloading at", Int(mb), "MB") }
         web.reload()
@@ -686,8 +698,9 @@ enum Test {
             done = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
                 print("page memory before:", Int(c.pageMemoryMB() ?? -1), "MB")
-                c.hiddenSince = Date(timeIntervalSinceNow: -Controller.trimAfter - 1)
-                Controller.trimLimitMB = 100
+                c.hiddenSince = Date(timeIntervalSinceNow: -3600)
+                Controller.trimAfterOverride = 0
+                Controller.trimLimitOverride = 100
                 c.trimIfNeeded()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
                     print("page memory after:", Int(c.pageMemoryMB() ?? -1), "MB", c.web.url?.absoluteString ?? "")

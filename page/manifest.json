@@ -1,1 +1,11 @@
-{ "minApp": "1.1.0" }
+{
+ "minApp": "1.1.0",
+ "memory": {
+  "reliefAfter": 30,
+  "reliefEvery": 180,
+  "reliefAboveMB": 400,
+  "reloadAfter": 180,
+  "reloadAboveMB": 550,
+  "reloadEvery": 1200
+ }
+}
