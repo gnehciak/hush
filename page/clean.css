@@ -39,8 +39,9 @@ main[class*="chatContent_"] ~ aside, [aria-label="Hide User Profile"], [aria-lab
 [aria-label="Add to DM"], [class*="dmHeaderActivityStatus_"],
 nav[aria-label="Private channels"] [class*="botTag"],
 
-/* Voice panel: activities and soundboard */
+/* Voice panel: activities (no usable label; third in the row after camera and screen share) and soundboard */
 [aria-label="Start an Activity" i], [aria-label="Open Soundboard" i], [aria-label="Soundboard" i],
+section[aria-label="User status and settings"] [class*="actionButtons_"] > :nth-child(3),
 
 /* Servers: invite and create-channel buttons, notification settings, the special row above the channels */
 [aria-label="Invite to Server"], [aria-label="Invite to Channel"], [aria-label="Create Channel"],
@@ -52,3 +53,7 @@ ul[aria-label="Channels"] > [class*="sectionDivider_"],
 section[aria-label="Channel header"] [class*="children_"] [class*="gdmIcon_"],
 section[aria-label="Channel header"] [class*="children_"] [role="img"]
 { display: none !important; }
+
+/* Voice panel: the buttons left share the full width (Discord's grid keeps a slot for each hidden one) */
+section[aria-label="User status and settings"] [class*="actionButtons_"] { display: flex !important; }
+section[aria-label="User status and settings"] [class*="actionButtons_"] > * { flex: 1 1 0 !important; min-width: 0 !important; }
