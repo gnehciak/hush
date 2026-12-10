@@ -35,4 +35,41 @@
       requestAnimationFrame(() => press(li));
     }
   }, true);
+
+  // Voice panel: the activity button has no aria label, so CSS can't pick it. Each button's tooltip text is read from
+  // Discord's component data instead; activities, soundboard and empty slots get data-hush-hide (hidden by clean.css).
+  const fiberOf = el => { for (const k in el) if (k.startsWith('__reactFiber$')) return el[k]; };
+  const tipsOf = el => {
+    const out = [];
+    for (let f = fiberOf(el), i = 0; f && i < 7; i++, f = f.return) {
+      const p = f.memoizedProps || {};
+      for (const k of ['text', 'tooltipText', 'aria-label', 'label']) if (typeof p[k] === 'string') out.push(p[k]);
+    }
+    return out.join(' ');
+  };
+  const unwanted = /activit|soundboard/i;
+  const tidyVoice = () => {
+    for (const row of document.querySelectorAll('section[aria-label="User status and settings"] [class*="actionButtons_"]')) {
+      for (const child of row.children) {
+        const btn = child.matches('button, [role=button]') ? child : child.querySelector('button, [role=button]');
+        child.toggleAttribute('data-hush-hide', !btn || unwanted.test(tipsOf(btn)));
+      }
+    }
+  };
+  // Watch only the account panel, which holds the voice panel. It can be replaced, so look for it again now and then.
+  let watched = null, pending = false;
+  const observer = new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; tidyVoice(); });
+  });
+  setInterval(() => {
+    const panel = document.querySelector('section[aria-label="User status and settings"]');
+    if (panel && panel !== watched) {
+      observer.disconnect();
+      observer.observe(panel, { childList: true, subtree: true });
+      watched = panel;
+      tidyVoice();
+    }
+  }, 3000);
 })();

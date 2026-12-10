@@ -633,6 +633,14 @@ enum Test {
                 }
             }
             }
+        // HUSH_EVAL="js": prints the value of an expression 8 s after load, then quits.
+        if let js = ProcessInfo.processInfo.environment["HUSH_EVAL"], !done {
+            done = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                c.web.evaluateJavaScript(js) { r, e in print("eval:", r ?? e ?? "nil"); NSApp.terminate(nil) }
+            }
+            return
+        }
         // HUSH_UPDATETEST=1 (with HUSH_UPDATE_ANYWHERE=1): checks GitHub, installs what it finds over this copy, quits.
         if ProcessInfo.processInfo.environment["HUSH_UPDATETEST"] != nil, !done {
             done = true
