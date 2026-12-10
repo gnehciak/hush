@@ -14,6 +14,28 @@ enum Test {
     static let memtest = ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil
     static var firstDMPath: String?
 
+    // A picture of the page with the window buttons drawn where they sit.
+    static func shot(_ c: Controller, to path: String, done: @escaping () -> Void) {
+        c.web.takeSnapshot(with: nil) { image, _ in
+            guard let image else { print("shot: no picture"); done(); return }
+            let size = c.web.bounds.size
+            let out = NSImage(size: size, flipped: false) { _ in
+                image.draw(in: NSRect(origin: .zero, size: size))
+                for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                    guard let b = c.window.standardWindowButton(kind), let rep = b.bitmapImageRepForCachingDisplay(in: b.bounds) else { continue }
+                    b.cacheDisplay(in: b.bounds, to: rep)
+                    NSImage(size: b.bounds.size).then { $0.addRepresentation(rep) }.draw(in: b.convert(b.bounds, to: nil))
+                }
+                return true
+            }
+            if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                print("shot: saved", path)
+            }
+            done()
+        }
+    }
+
     // Real mouse events into the web view: hover messages to find one of mine and one of someone else's,
     // double-click each and check that an edit box or a reply bar opens. Esc closes it again; nothing is sent.
     static func doubleClickTest(_ c: Controller, done: @escaping () -> Void) {
@@ -328,6 +350,9 @@ enum Test {
                     next(92)
                 case "watcher": print("watcher:", c.watcher.summary, "ready", c.watcher.readyAt != nil); next(0)
                 case "rules": Test.rules(c); next(0)
+                case let sname where sname.hasPrefix("shot"):
+                    let dir = ProcessInfo.processInfo.environment["HUSH_SHOT_DIR"] ?? NSTemporaryDirectory()
+                    shot(c, to: (dir as NSString).appendingPathComponent(sname + ".png")) { next(0) }
                 case "hide": c.window.orderOut(nil); next(3)
                 case "show": c.window.orderFrontRegardless(); next(3)
                 case "relief": c.relieveMemory(); next(8)
@@ -387,27 +412,7 @@ enum Test {
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
             c.web.evaluateJavaScript("[document.title, typeof Notification, Notification.permission, !!document.getElementById('hush-clean'), (document.getElementById('hush-clean')||{}).textContent?.length, 'blocked=' + (window.__hushBlocked && window.__hushBlocked()), location.href].join(' | ')") { r, _ in
                 print("page:", r ?? "nil")
-                c.web.takeSnapshot(with: nil) { image, _ in
-                    guard let image else { NSApp.terminate(nil); return }
-                    // The page, with the window buttons drawn where they sit.
-                    let size = c.web.bounds.size
-                    let out = NSImage(size: size, flipped: false) { _ in
-                        image.draw(in: NSRect(origin: .zero, size: size))
-                        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                            guard let b = c.window.standardWindowButton(kind), let rep = b.bitmapImageRepForCachingDisplay(in: b.bounds) else { continue }
-                            b.cacheDisplay(in: b.bounds, to: rep)
-                            let r = b.convert(b.bounds, to: nil)
-                            NSImage(size: b.bounds.size).then { $0.addRepresentation(rep) }.draw(in: r)
-                            print("button", kind.rawValue, r)
-                        }
-                        return true
-                    }
-                    if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
-                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                        print("saved", path)
-                    }
-                    NSApp.terminate(nil)
-                }
+                shot(c, to: path) { NSApp.terminate(nil) }
             }
         }
     }

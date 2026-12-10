@@ -348,3 +348,12 @@
 2026-12-11 02:10	regress3		clickFirstDM	512	604
 2026-12-11 02:10	regress3		where	510	598
 2026-12-11 02:10	regress3		dbltest	292	384
+2026-12-11 02:13	shots		fresh	387	474
+2026-12-11 02:13	shots		rememberDM	387	474
+2026-12-11 02:13	shots		shot1	387	474
+2026-12-11 02:13	shots		hide	240	326
+2026-12-11 02:13	shots		hibernate	0	33
+2026-12-11 02:13	shots		wait10	0	178
+2026-12-11 02:13	shots		clickFirstDM	530	631
+2026-12-11 02:13	shots		wait5	294	390
+2026-12-11 02:13	shots		shot2	294	390
