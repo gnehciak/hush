@@ -564,6 +564,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         controller = Controller()
+        // Earlier versions kept a picture of the last view here.
+        try? FileManager.default.removeItem(at: supportDir.appendingPathComponent("last-view.png"))
         NSApp.mainMenu = buildMenu(controller)
         UNUserNotificationCenter.current().delegate = controller
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }

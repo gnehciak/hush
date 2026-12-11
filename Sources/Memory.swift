@@ -95,7 +95,6 @@ extension Controller {
         let back = parkedPath ?? pendingPath ?? (url.path.hasPrefix("/channels/") ? url.path : nil)
         parkedPath = nil
         pendingPath = back
-        let wasParked = parkedPath != nil
         let probe = "[window.__hushSuperProps || '', document.querySelector('section[aria-label=\"User status and settings\"] [role=img][aria-label]')?.getAttribute('aria-label') || '']"
         let go = { self.web.evaluateJavaScript(probe) { r, _ in
             let found = r as? [String] ?? []
@@ -135,8 +134,7 @@ extension Controller {
                 self.after(6) { self.hibernateToken?("") }
             }
         } }
-        // The picture of where you were: already taken if Discord was parked first.
-        if wasParked && FileManager.default.fileExists(atPath: lastViewURL.path) { go() } else { saveLastView(then: go) }
+        go()
     }
 
     // WebKit's networking and GPU processes aren't needed with no page, but WebKit restarts the networking process
@@ -174,9 +172,7 @@ extension Controller {
         placeButtons()
         if let files = pendingFiles { pendingFiles = nil; installScripts(files) }
         web.load(URLRequest(url: URL(string: "https://discord.com" + (target ?? "/app"))!))
-        // Showing the window: the picture of where you were until Discord is drawn. A notification click goes
-        // somewhere else, so the picture would be wrong.
-        if path == nil { coverWithLastView(until: target ?? "/channels/@me") } else { dropLastView() }
+        coverWhileLoading(until: target ?? "/channels/@me")
         NSLog("Hush: awake")
     }
 
@@ -214,9 +210,7 @@ extension Controller {
             window.__hushGo && window.__hushGo('/channels/@me'); return true; })()
         """
         parkedPath = path
-        // The picture is only used when waking from hibernation.
-        (Prefs.hibernate ? saveLastView : { $0() }) {
-        self.web.evaluateJavaScript(js) { r, _ in
+        web.evaluateJavaScript(js) { r, _ in
             if (r as? Bool) != true { self.parkedPath = nil; self.parkSkipped = true }
             if Test.active {
                 self.web.evaluateJavaScript("window.__hushParkInfo") { info, _ in
@@ -225,12 +219,10 @@ extension Controller {
             }
             self.after(3) { self.relieveMemory() }
         }
-        }
     }
 
     func unpark() {
         parkSkipped = false
-        dropLastView()
         guard let path = parkedPath ?? pendingPath else { return }
         parkedPath = nil
         pendingPath = nil
@@ -303,35 +295,26 @@ extension Controller {
         window.title = parts.isEmpty ? "Hush" : parts.joined(separator: " – ")
     }
 
-    // MARK: Last view
-    // Waking from hibernation takes about 2.6 s to a drawn conversation. The window shows a picture of where you
-    // were until then. The picture is taken as Discord is parked or hibernated, kept on disk (not in memory) and
-    // deleted on wake.
+    // MARK: Loading
+    // Waking from hibernation takes about 2.6 s to a drawn conversation. Until then the window shows a plain
+    // loading screen in Discord's background colour with a spinner.
 
-    var lastViewURL: URL { supportDir.appendingPathComponent("last-view.png") }
-
-    func saveLastView(then done: @escaping () -> Void) {
-        web.takeSnapshot(with: nil) { image, _ in
-            if let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: self.lastViewURL, options: .atomic)
-            }
-            done()
-        }
-    }
-
-    func dropLastView() {
-        try? FileManager.default.removeItem(at: lastViewURL)
-    }
-
-    // Shows the saved picture over the page until Discord has drawn `path`, then fades it out.
-    func coverWithLastView(until path: String) {
-        defer { dropLastView() }
-        guard let image = NSImage(contentsOf: lastViewURL), let content = window.contentView else { return }
-        let cover = NSImageView(frame: content.bounds)
-        cover.image = image
-        cover.imageScaling = .scaleAxesIndependently
+    func coverWhileLoading(until path: String) {
+        guard let content = window.contentView else { return }
+        let cover = NSView(frame: content.bounds)
+        cover.wantsLayer = true
+        cover.layer?.backgroundColor = window.backgroundColor.cgColor
         cover.autoresizingMask = [.width, .height]
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.appearance = NSAppearance(named: .darkAqua)
+        spinner.sizeToFit()
+        spinner.frame.origin = NSPoint(x: (cover.bounds.width - spinner.frame.width) / 2,
+                                       y: (cover.bounds.height - spinner.frame.height) / 2)
+        spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        cover.addSubview(spinner)
+        spinner.startAnimation(nil)
         content.addSubview(cover, positioned: .above, relativeTo: web)
         let channel = path.split(separator: "/").count == 3 ? String(path.split(separator: "/").last!) : nil
         let ready = channel.map { "!!document.querySelector('li[id^=\"chat-messages-\($0)-\"]')" }
@@ -340,6 +323,7 @@ extension Controller {
         func poll() {
             web.evaluateJavaScript(ready) { r, _ in
                 if (r as? Bool) == true || Date().timeIntervalSince(start) > 10 {
+                    spinner.stopAnimation(nil)
                     NSAnimationContext.runAnimationGroup({ ctx in
                         ctx.duration = 0.15
                         cover.animator().alphaValue = 0
