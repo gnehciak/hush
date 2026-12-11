@@ -15,7 +15,7 @@ li:has(a[href^="/discovery/quests"]),
 [class^="bar_"] > [class^="title_"] > *, [class^="bar_"] > [class^="trailing_"],
 
 /* Chat header */
-[aria-label="Pinned Messages"], [aria-label="Invite to Group DM"], [aria-label="Add Friends to DM"],
+[aria-label="Invite to Group DM"], [aria-label="Add Friends to DM"],
 [aria-label="Show Member List"], [aria-label="Hide Member List"], [aria-label="Threads"],
 [class*="membersWrap_"],
 
