@@ -60,6 +60,9 @@ section[aria-label="Channel header"] [class*="children_"] [class*="gdmIcon_"],
 section[aria-label="Channel header"] [class*="children_"] [role="img"]
 { display: none !important; }
 
+/* Account panel: mic and headphone buttons are rounded on both sides once their option arrows are hidden */
+[class*="audioButtonWithMenu_"] { border-radius: 8px !important; }
+
 /* Voice panel: the buttons left share the full width (Discord's grid keeps a slot for each hidden one) */
 section[aria-label="User status and settings"] [class*="actionButtons_"] { display: flex !important; }
 section[aria-label="User status and settings"] [class*="actionButtons_"] > * { flex: 1 1 0 !important; min-width: 0 !important; }
