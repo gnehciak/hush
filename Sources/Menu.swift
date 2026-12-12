@@ -51,7 +51,19 @@ func buildMenu(_ c: Controller) -> NSMenu {
         .separator(),
         item("Show Extras", #selector(Controller.toggleClean(_:)), "e", [.command, .shift], target: c),
         item("Use Less Memory", #selector(Controller.toggleLowMemory(_:)), target: c),
-        item("Hibernate When Hidden", #selector(Controller.toggleHibernate(_:)), target: c),
+        {
+            let holder = NSMenuItem(title: "Hibernate When Hidden", action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: "Hibernate When Hidden")
+            for (title, seconds) in [("Never", 0), ("After 1 Minute", 60), ("After 5 Minutes", 300),
+                                     ("After 15 Minutes", 900), ("After 30 Minutes", 1800), ("After 1 Hour", 3600)] {
+                let i = item(title, #selector(Controller.toggleHibernate(_:)), target: c)
+                i.tag = seconds
+                menu.addItem(i)
+                if seconds == 0 { menu.addItem(.separator()) }
+            }
+            holder.submenu = menu
+            return holder
+        }(),
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
     ])

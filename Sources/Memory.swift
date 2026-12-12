@@ -13,6 +13,7 @@ extension Controller {
     }
     func memory(_ key: String) -> Double {
         if let override = Test.memoryOverrides[key] { return override }
+        if key == "hibernateAfter", let chosen = Prefs.hibernateAfter { return chosen }
         return pages.current.memory[key] ?? Memory.defaults[key]!
     }
     static var trimLimitOverride: Double?

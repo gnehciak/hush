@@ -44,6 +44,11 @@ enum Prefs {
     }
     // Hibernate When Hidden: after a long hide, Discord's page is shut down and a small read-only gateway watcher
     // keeps notifications coming. Off by default: it is an API client, which Discord's terms don't allow.
+    // Seconds hidden before hibernating, as chosen in View › Hibernate When Hidden; nil = the default.
+    static var hibernateAfter: Double? {
+        get { let v = UserDefaults.standard.double(forKey: "hibernateAfter"); return v > 0 ? v : nil }
+        set { UserDefaults.standard.set(newValue, forKey: "hibernateAfter") }
+    }
     static var hibernate: Bool {
         get { ProcessInfo.processInfo.environment["HUSH_HIBERNATE"] != nil || UserDefaults.standard.bool(forKey: "hibernate") }
         set { UserDefaults.standard.set(newValue, forKey: "hibernate") }
@@ -504,17 +509,24 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if agent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
+    // View › Hibernate When Hidden: Never (tag 0) or a number of seconds hidden.
     @objc func toggleHibernate(_ sender: NSMenuItem) {
+        if sender.tag == 0 {
+            Prefs.hibernate = false
+            wake()
+            return
+        }
         if !Prefs.hibernate {
             let alert = NSAlert()
             alert.messageText = "Hibernate When Hidden"
-            alert.informativeText = "After the window has been hidden 5 minutes, Discord's page is shut down and Hush keeps a small read-only connection for notifications. Discord's terms don't allow third-party clients, so this carries some risk to the account."
+            alert.informativeText = "After the window has been hidden \(sender.title.lowercased().replacingOccurrences(of: "after ", with: "")), Discord's page is shut down and Hush keeps a small read-only connection for notifications. Discord's terms don't allow third-party clients, so this carries some risk to the account."
             alert.addButton(withTitle: "Turn On")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        Prefs.hibernate.toggle()
-        if !Prefs.hibernate { wake() }
+        Prefs.hibernateAfter = Double(sender.tag)
+        Prefs.hibernate = true
+        backgroundChanged()
     }
 
     @objc func toggleClean(_ sender: NSMenuItem) {
@@ -538,7 +550,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         switch item.action {
         case #selector(toggleClean(_:)): item.state = Prefs.clean ? .off : .on
         case #selector(toggleLowMemory(_:)): item.state = Prefs.lowMemory ? .on : .off
-        case #selector(toggleHibernate(_:)): item.state = Prefs.hibernate ? .on : .off
+        case #selector(toggleHibernate(_:)):
+            item.state = (Prefs.hibernate ? Int(memory("hibernateAfter")) : 0) == item.tag ? .on : .off
         case #selector(toggleLogin(_:)): item.state = Self.loginAgent.status == .enabled ? .on : .off
         case #selector(back(_:)): return web.canGoBack
         case #selector(forward(_:)): return web.canGoForward
