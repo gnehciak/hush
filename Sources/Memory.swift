@@ -324,6 +324,13 @@ extension Controller {
         fill.position = CGPoint(x: 0, y: barHeight / 2)
         track.layer?.addSublayer(fill)
         cover.addSubview(track)
+        let label = NSTextField(labelWithString: "Waking up…")
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = NSColor(white: 1, alpha: 0.6)
+        label.sizeToFit()
+        label.frame.origin = NSPoint(x: (cover.bounds.width - label.frame.width) / 2, y: track.frame.maxY + 10)
+        label.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        cover.addSubview(label)
         content.addSubview(cover, positioned: .above, relativeTo: web)
 
         let saved = UserDefaults.standard.double(forKey: "wakeSeconds")
