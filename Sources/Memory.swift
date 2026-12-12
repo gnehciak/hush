@@ -297,7 +297,9 @@ extension Controller {
 
     // MARK: Loading
     // Waking from hibernation takes about 2.6 s to a drawn conversation. Until then the window shows a plain
-    // loading screen in Discord's background colour with a spinner.
+    // screen in Discord's background colour with a thin bar. The bar starts slow and speeds up, reaching 90% at
+    // the expected time (the average of recent wakes), creeps after that, and runs to the end once Discord is
+    // drawn: bars that speed up towards the end feel shorter than steady ones.
 
     func coverWhileLoading(until path: String) {
         guard let content = window.contentView else { return }
@@ -305,33 +307,71 @@ extension Controller {
         cover.wantsLayer = true
         cover.layer?.backgroundColor = window.backgroundColor.cgColor
         cover.autoresizingMask = [.width, .height]
-        let spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.appearance = NSAppearance(named: .darkAqua)
-        spinner.sizeToFit()
-        spinner.frame.origin = NSPoint(x: (cover.bounds.width - spinner.frame.width) / 2,
-                                       y: (cover.bounds.height - spinner.frame.height) / 2)
-        spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        cover.addSubview(spinner)
-        spinner.startAnimation(nil)
+        let barWidth: CGFloat = 180, barHeight: CGFloat = 4
+        let track = NSView(frame: NSRect(x: (cover.bounds.width - barWidth) / 2, y: (cover.bounds.height - barHeight) / 2,
+                                         width: barWidth, height: barHeight))
+        track.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        track.wantsLayer = true
+        track.layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
+        track.layer?.cornerRadius = barHeight / 2
+        track.layer?.masksToBounds = true
+        // The fill is animated by Core Animation, off the main thread, at the display's full frame rate.
+        let fill = CALayer()
+        fill.backgroundColor = NSColor(srgbRed: 0.345, green: 0.396, blue: 0.949, alpha: 1).cgColor
+        fill.cornerRadius = barHeight / 2
+        fill.anchorPoint = CGPoint(x: 0, y: 0.5)
+        fill.bounds = CGRect(x: 0, y: 0, width: 0, height: barHeight)
+        fill.position = CGPoint(x: 0, y: barHeight / 2)
+        track.layer?.addSublayer(fill)
+        cover.addSubview(track)
         content.addSubview(cover, positioned: .above, relativeTo: web)
+
+        let saved = UserDefaults.standard.double(forKey: "wakeSeconds")
+        let expected = min(max(saved > 0 ? saved : 2.6, 1), 8)
+        let start = Date()
+        func width(_ p: CGFloat) -> NSValue { NSValue(rect: CGRect(x: 0, y: 0, width: barWidth * p, height: barHeight)) }
+        // Speeds up to 90% at the expected time, then creeps towards 97%.
+        let climb = CAKeyframeAnimation(keyPath: "bounds")
+        climb.values = [width(0), width(0.9), width(0.97)]
+        climb.keyTimes = [0, NSNumber(value: expected / (expected + 12)), 1]
+        climb.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.55, 0, 1, 1),
+                                 CAMediaTimingFunction(controlPoints: 0, 0, 0.2, 1)]
+        climb.duration = expected + 12
+        climb.fillMode = .forwards
+        climb.isRemovedOnCompletion = false
+        fill.add(climb, forKey: "climb")
+
         let channel = path.split(separator: "/").count == 3 ? String(path.split(separator: "/").last!) : nil
         let ready = channel.map { "!!document.querySelector('li[id^=\"chat-messages-\($0)-\"]')" }
             ?? "!!document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]')"
-        let start = Date()
+        func finish(drawn: Bool) {
+            let took = Date().timeIntervalSince(start)
+            if drawn { UserDefaults.standard.set(saved > 0 ? saved * 0.6 + took * 0.4 : took, forKey: "wakeSeconds") }
+            // From wherever the bar is, a quick run to the end, then the screen fades.
+            let now = fill.presentation()?.bounds ?? fill.bounds
+            fill.removeAnimation(forKey: "climb")
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
+                NSAnimationContext.runAnimationGroup({ ctx in
+                    ctx.duration = 0.18
+                    cover.animator().alphaValue = 0
+                }, completionHandler: { cover.removeFromSuperview() })
+            }
+            let run = CABasicAnimation(keyPath: "bounds")
+            run.fromValue = NSValue(rect: now)
+            run.toValue = width(1)
+            run.duration = 0.22
+            run.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+            fill.bounds = CGRect(x: 0, y: 0, width: barWidth, height: barHeight)
+            fill.add(run, forKey: "run")
+            CATransaction.commit()
+            if Test.active { print(String(format: "cover: removed after %.2f s (expected %.2f)", took, expected)) }
+        }
         func poll() {
             web.evaluateJavaScript(ready) { r, _ in
-                if (r as? Bool) == true || Date().timeIntervalSince(start) > 10 {
-                    spinner.stopAnimation(nil)
-                    NSAnimationContext.runAnimationGroup({ ctx in
-                        ctx.duration = 0.15
-                        cover.animator().alphaValue = 0
-                    }, completionHandler: { cover.removeFromSuperview() })
-                    if Test.active { print(String(format: "cover: removed after %.2f s", Date().timeIntervalSince(start))) }
-                } else {
-                    self.after(0.1, poll)
-                }
+                if (r as? Bool) == true { finish(drawn: true) }
+                else if Date().timeIntervalSince(start) > 10 { finish(drawn: false) }
+                else { self.after(0.1, poll) }
             }
         }
         after(0.1, poll)
