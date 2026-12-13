@@ -4,7 +4,7 @@
 
   // WKWebView has no Notification API, so the page gets one that hands each notification to macOS.
   const live = new Map();
-  let next = 1;
+  let next = Date.now();   // unique across reloads, or a new notification would replace an old one
   class HushNotification extends EventTarget {
     constructor(title, opts = {}) {
       super();
@@ -26,6 +26,19 @@
     if (n.onclick) n.onclick(e);
     n.dispatchEvent(e);
   };
+
+  // Discord's web client starts with desktop notifications off, and keeps that setting per device. Hush turns it on
+  // once, before Discord reads it; after that Discord's own Settings › Notifications decides.
+  try {
+    if (/(^|\.)discord\.com$/.test(location.hostname) && !localStorage.getItem('hushNotificationsOn')) {
+      const saved = JSON.parse(localStorage.getItem('notifications') || 'null');
+      const state = saved && saved._state || { disableAllSounds: false, disabledSounds: [], ttsType: 'NEVER',
+        disableUnreadBadge: false, taskbarFlash: true, notifyMessagesInSelectedChannel: false };
+      state.desktopType = 'ALL';
+      localStorage.setItem('notifications', JSON.stringify({ _state: state, _version: saved && saved._version || 1 }));
+      localStorage.setItem('hushNotificationsOn', '1');
+    }
+  } catch (e) {}
 
   // Telemetry: analytics ("science"), metrics, error reports and Cloudflare page-speed beacons are answered
   // here with an empty success, so nothing is sent and Discord doesn't retry. block.json stops anything that slips past.

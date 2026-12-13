@@ -221,7 +221,11 @@ enum Test {
                     case .success(let v): print("eval:", v)
                     case .failure(let e): print("eval error:", e)
                     }
-                    NSApp.terminate(nil)
+                    // What macOS has in Notification Center for Hush.
+                    UNUserNotificationCenter.current().getDeliveredNotifications { list in
+                        print("delivered:", list.count, "Hush active:", NSApp.isActive)
+                        DispatchQueue.main.async { NSApp.terminate(nil) }
+                    }
                 }
             }
             return
