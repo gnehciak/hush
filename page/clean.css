@@ -66,3 +66,10 @@ section[aria-label="Channel header"] [class*="children_"] [role="img"]
 /* Voice panel: the buttons left share the full width (Discord's grid keeps a slot for each hidden one) */
 section[aria-label="User status and settings"] [class*="actionButtons_"] { display: flex !important; }
 section[aria-label="User status and settings"] [class*="actionButtons_"] > * { flex: 1 1 0 !important; min-width: 0 !important; }
+
+/* GIFs at thumbnail size in the chat (click one for full size). Tenor-style embeds are a video; attached ones are .gif images. */
+li[id^="chat-messages"] [class*="inlineMediaEmbed_"]:has(video), li[id^="chat-messages"] [class*="inlineMediaEmbed_"]:has(video) *,
+li[id^="chat-messages"] [class*="imageWrapper_"]:has([class*="gifTag"], img[src*=".gif"]),
+li[id^="chat-messages"] [class*="imageWrapper_"]:has([class*="gifTag"], img[src*=".gif"]) *
+{ max-width: 120px !important; max-height: 120px !important; min-width: 0 !important; min-height: 0 !important; }
+li[id^="chat-messages"] [class*="inlineMediaEmbed_"] video, li[id^="chat-messages"] [class*="imageWrapper_"] img[src*=".gif"] { object-fit: contain !important; }

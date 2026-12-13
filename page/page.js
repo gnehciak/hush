@@ -6,6 +6,13 @@
   const ac = new AbortController();
   const on = (type, f) => addEventListener(type, f, { capture: true, signal: ac.signal });
 
+  // GIFs (silent looping videos in embeds) never start by themselves, only under the pointer.
+  on('play', e => {
+    const v = e.target;
+    const gif = v instanceof HTMLVideoElement && v.closest('[class*="inlineMediaEmbed_"]');
+    if (gif && !gif.matches(':hover')) v.pause();
+  });
+
   let style = document.getElementById('hush-clean');
   if (!style) {
     style = document.createElement('style');
