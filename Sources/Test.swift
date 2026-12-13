@@ -355,6 +355,7 @@ enum Test {
                       return 'avg ' + avg.toFixed(1) + ' ms, p90 ' + times[Math.floor(times.length * 0.9)].toFixed(1) + ' ms, worst ' + times[times.length - 1].toFixed(1) + ' ms';
                     """
                     c.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in print("scroll:", (try? r.get()) ?? "failed"); next(1) }
+                case let w where w.hasPrefix("swipe"): Test.swipeTest(c, own: w.hasSuffix("Own"), dx: w.hasPrefix("swipeShort") ? 4 : 10, dy: w.hasPrefix("swipeUp") ? 10 : 0) { next(1) }
                 case "dbltest": Test.doubleClickTest(c) { next(1) }
                 case "watchprocs":
                     let pool = c.web.configuration.processPool
@@ -414,6 +415,9 @@ enum Test {
                     }
                 case "openFirstDM":
                     c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
+                case let o where o.hasPrefix("openDM"):   // openDM3: the third conversation in the list
+                    let n = (Int(o.dropFirst(6)) ?? 1) - 1
+                    c.web.evaluateJavaScript("document.querySelectorAll('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]')[\(n)]?.click()"); next(4)
                 case "logintest":
                     let agent = Controller.loginAgent
                     print("login: before", agent.status.rawValue)
@@ -527,3 +531,50 @@ let dumpScript = """
   return out.join('\\n');
 })();
 """
+
+// Two-finger swipe right over a message, as real scroll events with phases. Prints how far the message moved and
+// whether Discord's reply bar opened. Steps: swipe, swipeShort (under the threshold), swipeUp (diagonal), swipeOwn.
+extension Test {
+    static func swipeTest(_ c: Controller, own: Bool, dx: Int32, dy: Int32, done: @escaping () -> Void) {
+        NSApp.activate(ignoringOtherApps: true)
+        c.window.makeKeyAndOrderFront(nil)
+        let pick = """
+          (() => { const me = (document.querySelector('section[aria-label="User status and settings"]')?.innerText || '').trim().split('\\n')[0];
+            const list = [...document.querySelectorAll('li[id^="chat-messages-"]')].filter(l => { const n = l.querySelector('[class*="username"]')?.textContent;
+              return n && l.querySelector('[id^="message-content"]')?.textContent && (me.startsWith(n) === \(own)); });
+            const li = list.pop(); if (!li) return null; li.scrollIntoView({ block: 'center' }); window.__li = li; window.__max = 0;
+            window.__wheels = []; addEventListener('wheel', e => window.__wheels.push([e.deltaX, e.deltaY, e.webkitDirectionInvertedFromDevice, li.contains(e.target)].join(',')), { capture: true, passive: true, once: false }); window.__w = setInterval(() => { const m = new DOMMatrix(getComputedStyle(li.firstElementChild).transform); window.__max = Math.max(window.__max, m.m41); }, 8);
+            return true; })()
+        """
+        let place = "window.__li ? (r => [r.x + r.width / 2, r.y + r.height / 2])(window.__li.getBoundingClientRect()) : null"
+        c.web.evaluateJavaScript("window.__li = null;" + pick) { _, _ in c.after(1) { c.web.evaluateJavaScript(place) { r, e in
+            guard let v = r as? [NSNumber] else { print("swipe: no message", e.map { ($0 as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? $0 } ?? ""); done(); return }
+            let z = c.web.pageZoom, y = v[1].doubleValue * z
+            let p = c.web.convert(NSPoint(x: v[0].doubleValue * z, y: c.web.isFlipped ? y : c.web.bounds.height - y), to: nil)
+            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: c.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { c.window.sendEvent(e) }
+            func send(_ phase: Int64, _ momentum: Int64, _ x: Int32, _ y: Int32) {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0) else { return }
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+                if let inverted = CGEventField(rawValue: 137) { cg.setIntegerValueField(inverted, value: 1) }   // natural scrolling
+                cg.location = CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.height ?? 0) - p.y)
+                if let e = NSEvent(cgEvent: cg) { c.web.scrollWheel(with: e) }
+            }
+            c.after(0.6) {
+                send(1, 0, dx, dy)
+                for i in 1...8 { c.after(Double(i) * 0.016) { send(2, 0, dx, dy) } }
+                c.after(0.16) { send(4, 0, 0, 0) }
+                for i in 0..<8 { c.after(0.18 + Double(i) * 0.016) { send(0, i == 0 ? 1 : 2, dx, dy) } }
+                c.after(0.34) { send(0, 3, 0, 0) }
+                c.after(1.4) {
+                    c.web.evaluateJavaScript("clearInterval(window.__w); [Math.round(window.__max), !!document.querySelector('[class*=\"replyBar\"]'), window.__li.firstElementChild.style.transform || 'reset', document.querySelector('[role=menu]') ? 'MENU OPEN' : 'no menu', window.__wheels.length + ' wheels, first ' + window.__wheels[0]].join(' | ')") { r, e in
+                        print("\(own ? "own" : "other") dx \(dx) dy \(dy): moved | reply bar | after:", r ?? e.map(String.init(describing:)) ?? "nil")
+                        c.web.evaluateJavaScript("document.querySelector('[class*=\"replyBar\"] [aria-label*=\"Cancel\" i], [class*=\"replyBar\"] [class*=\"closeButton\"]')?.click()") { _, _ in done() }
+                    }
+                }
+            }
+        } } }
+    }
+}

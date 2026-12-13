@@ -68,6 +68,17 @@ final class HushWebView: WKWebView {
         lastMouseDown = event
         super.mouseDown(with: event)
     }
+
+    // page.js's swipe to reply needs to know when the fingers touch and lift; wheel events don't say.
+    override func scrollWheel(with event: NSEvent) {
+        if event.phase.contains(.began) { fingers("true") }
+        super.scrollWheel(with: event)
+        if event.phase.contains(.ended) { fingers("false") }
+        if event.phase.contains(.cancelled) { fingers("false, true") }
+    }
+    private func fingers(_ args: String) {
+        evaluateJavaScript("window.__hushFingers && window.__hushFingers(\(args))")
+    }
 }
 
 final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
@@ -105,7 +116,7 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         web = HushWebView(frame: .zero, configuration: config)
         web.customUserAgent = safariUA
-        web.allowsBackForwardNavigationGestures = !Lab.flags.contains("nogesture")
+        web.allowsBackForwardNavigationGestures = false   // swiping right replies (page.js)
         web.allowsMagnification = true
         web.pageZoom = Prefs.zoom
         web.setValue(false, forKey: "drawsBackground")
@@ -318,6 +329,8 @@ final class Controller: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                ProcessInfo.processInfo.systemUptime - down.timestamp < 1 {
                 window.performDrag(with: down)
             }
+        case "tap":
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         case "zoom":
             window.performZoom(nil)
         default: break
