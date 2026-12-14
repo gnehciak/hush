@@ -413,6 +413,39 @@ enum Test {
                             }
                         }
                     }
+                case "hoverGif":
+                    // Points at the first GIF in view, then away from it: prints whether it plays and pauses.
+                    NSApp.activate(ignoringOtherApps: true)
+                    c.window.acceptsMouseMovedEvents = true
+                    c.window.makeKeyAndOrderFront(nil)
+                    let state = "(() => { const v = document.querySelector('li[id^=\"chat-messages\"] [class*=\"inlineMediaEmbed_\"] video'); return v ? 'paused ' + v.paused + ' rs ' + v.readyState + ' t ' + v.currentTime.toFixed(2) : 'no gif'; })()"
+                    c.web.evaluateJavaScript("(() => { const v = document.querySelector('li[id^=\"chat-messages\"] [class*=\"inlineMediaEmbed_\"] video'); if (!v) return [0, 0]; v.scrollIntoView({block: 'center'}); const r = v.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()") { r, _ in
+                        let v = (r as? [NSNumber]) ?? [0, 0]
+                        let z = c.web.pageZoom
+                        let y = v[1].doubleValue * z
+                        let p = c.web.convert(NSPoint(x: v[0].doubleValue * z, y: c.web.isFlipped ? y : c.web.bounds.height - y), to: nil)
+                        let move = { (x: CGFloat, y: CGFloat) in
+                            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: c.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { c.window.sendEvent(e) }
+                        }
+                        c.after(1) {
+                            c.web.evaluateJavaScript(state) { before, _ in
+                                let t0 = Date()
+                                move(p.x, p.y); move(p.x + 3, p.y)
+                                c.after(0.6) {
+                                    c.web.evaluateJavaScript(state) { during, _ in
+                                        move(p.x + 400, p.y + 200)
+                                        c.after(0.6) {
+                                            c.web.evaluateJavaScript(state) { after, _ in
+                                                print("gif before:", before ?? "nil", "| hovered 0.6 s:", during ?? "nil", "| away:", after ?? "nil", String(format: "(%.1f s)", Date().timeIntervalSince(t0)))
+                                                next(0)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 case "openFirstDM":
                     c.web.evaluateJavaScript("document.querySelector('nav[aria-label=\"Private channels\"] a[href^=\"/channels/@me/\"]').click()"); next(3)
                 case let o where o.hasPrefix("openDM"):   // openDM3: the third conversation in the list

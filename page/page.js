@@ -6,12 +6,13 @@
   const ac = new AbortController();
   const on = (type, f) => addEventListener(type, f, { capture: true, signal: ac.signal });
 
-  // GIFs (silent looping videos in embeds) never start by themselves, only under the pointer.
-  on('play', e => {
-    const v = e.target;
-    const gif = v instanceof HTMLVideoElement && v.closest('[class*="inlineMediaEmbed_"]');
-    if (gif && !gif.matches(':hover')) v.pause();
-  });
+  // GIFs (silent looping videos in embeds) never start by themselves, only under the pointer. Discord leaves them
+  // unloaded until they play, so each one would wait seconds on hover: they load as soon as they appear instead.
+  const gifOf = v => v instanceof HTMLVideoElement && v.closest('[class*="inlineMediaEmbed_"]');
+  on('play', e => { const gif = gifOf(e.target); if (gif && !gif.matches(':hover')) e.target.pause(); });
+  const preload = v => { if (v.preload !== 'auto') { v.preload = 'auto'; v.load(); } };
+  on('loadstart', e => { if (gifOf(e.target)) preload(e.target); });
+  document.querySelectorAll('[class*="inlineMediaEmbed_"] video').forEach(preload);
 
   let style = document.getElementById('hush-clean');
   if (!style) {
