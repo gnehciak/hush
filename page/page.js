@@ -176,6 +176,33 @@
     }
   }, 3000);
 
+  // Nitro promos that pop up on their own (holiday gifting and the like) are closed as they appear, with their own Close
+  // button, so Discord counts them as seen. clean.css hides them meanwhile.
+  const closePromos = () => {
+    for (const d of document.querySelectorAll('[role=dialog]')) {
+      if (!d.querySelector('img[src*="/promotions/"], h1[data-text-variant^="nitro"]')) continue;
+      const close = d.querySelector('[aria-label="Close"]');
+      if (close) close.click();
+      else d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+    }
+  };
+  let layers = [], layersPending = false;
+  const layerObserver = new MutationObserver(() => {
+    if (layersPending) return;
+    layersPending = true;
+    requestAnimationFrame(() => { layersPending = false; closePromos(); });
+  });
+  const watchLayers = () => {
+    const now = [...document.querySelectorAll('[class*="layerContainer_"]')];
+    if (now.length === layers.length && now.every((l, i) => l === layers[i])) return;
+    layerObserver.disconnect();
+    for (const l of now) layerObserver.observe(l, { childList: true, subtree: true });
+    layers = now;
+    closePromos();
+  };
+  watchLayers();
+  const layerTimer = setInterval(watchLayers, 3000);
+
   // Navigation inside Discord without a page load, for parking while hidden.
   window.__hushGo = path => {
     if (location.pathname === path) return;
@@ -188,6 +215,8 @@
     endSwipe(true);
     observer.disconnect();
     clearInterval(panelTimer);
+    layerObserver.disconnect();
+    clearInterval(layerTimer);
     document.querySelectorAll('[data-hush-hide]').forEach(el => el.removeAttribute('data-hush-hide'));
   };
 })();
