@@ -4,8 +4,8 @@
   "reliefAfter": 30,
   "reliefEvery": 180,
   "reliefAboveMB": 300,
-  "parkAfter": 30,
-  "reloadAfter": 300,
+  "parkAfter": 600,
+  "reloadAfter": 1800,
   "reloadAboveMB": 500,
   "reloadEvery": 1200,
   "hibernateAfter": 300

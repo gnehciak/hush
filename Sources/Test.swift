@@ -12,6 +12,8 @@ enum Test {
     static let timers = ProcessInfo.processInfo.environment["HUSH_TIMERS"] != nil
     static let trim = ProcessInfo.processInfo.environment["HUSH_TRIMTEST"] != nil
     static let memtest = ProcessInfo.processInfo.environment["HUSH_MEMTEST"] != nil
+    static var nativeGaps: [Int] = []
+    static var nativeTimer: Timer?
     static var firstDMPath: String?
 
     // A picture of the page with the window buttons drawn where they sit.
@@ -412,6 +414,22 @@ enum Test {
                                 print("hover:", r ?? "nil"); next(0)
                             }
                         }
+                    }
+                case "lagOn":
+                    // Starts counting stalls: the page's main thread (timer gaps over 50 ms) and Hush's own (over 50 ms).
+                    c.web.evaluateJavaScript("window.__lag = []; window.__lagT0 = performance.now(); window.__ready = 0; (() => { const r = () => { if (/^\\/channels\\/@me\\/\\d/.test(location.pathname) && document.querySelectorAll('li[id^=\"chat-messages-\"]').length > 5) __ready = Math.round(performance.now() - __lagT0); else setTimeout(r, 20); }; r(); })(); (() => { let last = performance.now(); const tick = () => { const n = performance.now(); if (n - last > 50) __lag.push(Math.round(n - last)); last = n; setTimeout(tick, 10); }; tick(); })(); 1")
+                    Test.nativeGaps = []
+                    var last = Date()
+                    Test.nativeTimer?.invalidate()
+                    Test.nativeTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
+                        let gap = Date().timeIntervalSince(last) * 1000; if gap > 50 { Test.nativeGaps.append(Int(gap)) }; last = Date()
+                    }
+                    next(0)
+                case "lagReport":
+                    Test.nativeTimer?.invalidate()
+                    c.web.evaluateJavaScript("'worst ' + Math.max(0, ...__lag) + ' ms, blocked ' + __lag.reduce((a, b) => a + b, 0) + ' ms in ' + __lag.length + ' stalls: ' + __lag.slice(0, 12).join(' ') + ' | chat ready after ' + __ready + ' ms'") { r, _ in
+                        print("lag page:", r ?? "nil", "| app:", Test.nativeGaps.max() ?? 0, "ms worst,", Test.nativeGaps.count, "stalls", "| parked:", c.parkedPath ?? "no")
+                        next(0)
                     }
                 case "hoverGif":
                     // Points at the first GIF in view, then away from it: prints whether it plays and pauses.
